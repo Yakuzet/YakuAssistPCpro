@@ -1,0 +1,398 @@
+import logging
+import re
+import time
+import urllib.parse
+from pathlib import Path
+
+from ..textmatch import name_score, norm
+from . import apps as appsmod
+from . import files, system, web, winput
+
+log = logging.getLogger("yakupc.tools")
+
+
+def ok(msg, data=None, report=False, **kw):
+    d = {"ok": True, "msg": msg, "report": report}
+    if data is not None:
+        d["data"] = data
+    d.update(kw)
+    return d
+
+
+def fail(msg, data=None, **kw):
+    d = {"ok": False, "msg": msg, "report": True}
+    if data is not None:
+        d["data"] = data
+    d.update(kw)
+    return d
+
+
+TOOL_DOC = """
+open_app {name, args?}: uygulama veya oyun aç. name'e alternatif ekle: "Hesap Makinesi|Calculator".
+learn_app {name, path}: kullanıcı uygulamanın yerini söyleyince: path segment listesi ya da tam yol. Klasördeyse exe'yi bulur, açar ve hatırlar.
+forget_app {name}: öğrenilen uygulama yolunu unut.
+open_folder {path}: klasör ya da dosya aç (dosya varsayılan programla açılır).
+list_folder {path}: klasörün içindekileri ekranda listele.
+show_file {path}: metin dosyasının içeriğini ekranda göster.
+find_files {query}: dosya/klasör adına göre ara.
+open_url {url, browser?}: siteyi aç. browser yalnızca kullanıcı belirtirse (firefox, chrome, edge, brave, opera).
+web_search {query, browser?}: Google'da ara.
+youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater, pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
+browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, speed), stop_scroll, top, bottom.
+windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
+system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
+volume {op, value?}: op = set (value 0-100), up, down (value = kaç puan, varsayılan 10), mute, unmute.
+media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
+window {op}: close, minimize, maximize, switch, show_desktop (öndeki pencere için).
+close_app {name}: adı verilen uygulamanın pencerelerini kapat.
+power {op, confirmed?}: lock, sleep, shutdown, restart, cancel. shutdown/restart için önce sor, kullanıcı onaylayınca confirmed=true.
+type_text {text}: öndeki pencereye yazı yaz.
+press_keys {keys}: tuş kombinasyonu bas, ör. "ctrl+s", "enter", "alt+tab".
+remember {fact}: kullanıcı hakkında kalıcı bir bilgiyi hatırla.
+forget {fact}: hatırlanan bilgiyi sil.
+live_chat {on}: canlı sohbet modunu aç/kapat.
+end_session {}: oturumu bitir ve dinlemeyi bırak.
+set_setting {key, value}: ayar değiştir. Anahtarlar: wake_phrase, assistant_name, llm_keep_alive_min, follow_up_sec, tts_enabled, tts_rate (0.6-1.6), tts_volume (0-1), chime, raise_during_talk, autostart, preferred_browser, end_silence_ms, brainstorm_silence_ms, corner (top-right, top-left, bottom-right, bottom-left), widget_scale (0.7-1.5).
+persona {op, name?, prompt?}: op = list, select, create, edit, delete. create/edit için prompt kişiliği ikinci tekil şahısla anlatan birkaç cümle ("Sen ... birisin").
+panel {op}: show, hide (sohbet/sonuç paneli).
+open_settings {}: ayarlar penceresini aç.
+tour {}: tanıtım turunu baştan başlat.
+""".strip()
+
+
+def _segments(path):
+    if isinstance(path, list):
+        return [str(p) for p in path if str(p).strip()]
+    if isinstance(path, str):
+        if re.match(r"^[A-Za-z]:[\\/]", path):
+            return [path]
+        return [p for p in re.split(r"[\\/>]+", path) if p.strip()]
+    return []
+
+
+def _ambiguous(scored):
+    if len(scored) < 2:
+        return False
+    (s1, p1), (s2, p2) = scored[0], scored[1]
+    return s1 - s2 < 0.02 and norm(p1.name) != norm(p2.name)
+
+
+class Tools:
+    def __init__(self, ctx):
+        self.ctx = ctx
+
+    def run(self, tool: str, args: dict) -> dict:
+        fn = getattr(self, "t_" + tool, None)
+        if not fn:
+            return fail(f"bilinmeyen araç: {tool}")
+        try:
+            return fn(**{k: v for k, v in (args or {}).items() if v is not None})
+        except TypeError as e:
+            log.exception("bad args for %s", tool)
+            return fail(f"{tool} için argümanlar hatalı: {e}")
+        except Exception as e:
+            log.exception("tool %s failed", tool)
+            return fail(str(e) or e.__class__.__name__)
+
+    def t_open_app(self, name, args="", **_):
+        idx = self.ctx.apps
+        matches = idx.find(name, limit=5)
+        good = [(s, a) for s, a in matches if s >= 0.84]
+        if good:
+            if len(good) > 1 and good[0][0] - good[1][0] < 0.02 and norm(good[0][1].name) != norm(good[1][1].name) \
+                    and good[0][1].source != "learned":
+                names = [a.extra.get("display", a.name) for _, a in good[:3]]
+                return fail("birden fazla eşleşme var, hangisi olduğunu sor", {"candidates": names})
+            sc, a = good[0]
+            appsmod.launch(a, args)
+            return ok(f"{a.extra.get('display', a.name)} açıldı", {"source": a.source})
+        query = name.split("|")[0]
+        appsmod.windows_search(query)
+        best = appsmod.search_best_match_name()
+        if best and max(name_score(q, best) for q in name.split("|")) >= 0.75:
+            winput.press("enter")
+            time.sleep(4)
+            exe, title = appsmod.foreground_exe()
+            if exe and not re.search(r"(explorer|applicationframehost|searchhost|searchapp)\.exe$", exe, re.I):
+                idx.learn(query, exe, "file", best)
+            return ok(f"Windows aramasıyla '{best}' açıldı")
+        winput.press("esc")
+        near = [a.extra.get("display", a.name) for s, a in matches[:3]]
+        return fail("uygulama bulunamadı; kullanıcıya nerede olduğunu sor", {"benzer": near, "windows_search_best": best})
+
+    def t_learn_app(self, name, path, **_):
+        segs = _segments(path)
+        scored = files.resolve_scored(segs, want_files=True)
+        if not scored:
+            return fail("söylenen konum bulunamadı", {"path": segs})
+        target = scored[0][1]
+        if target.is_file() and target.suffix.lower() in (".exe", ".lnk", ".url", ".bat", ".cmd"):
+            exe = target
+        else:
+            folder = target if target.is_dir() else target.parent
+            sub = files.resolve_scored([str(folder), name.split("|")[0]], want_files=False)
+            if sub and sub[0][0] >= 0.85:
+                folder = sub[0][1]
+            cands = appsmod.best_exe(folder, name.split("|")[0])
+            if not cands or cands[0][0] < 0.2:
+                listing, _, _ = files.listing(folder, 40)
+                return fail(f"{folder} içinde çalıştırılabilir dosya bulamadım", {"folder": str(folder), "items": [i["name"] for i in listing]})
+            exe = cands[0][1]
+        app = appsmod.App(name.split("|")[0], str(exe), "file", "learned")
+        appsmod.launch(app)
+        self.ctx.apps.learn(name.split("|")[0], str(exe), "file", name.split("|")[0])
+        return ok(f"{exe} bulundu, açıldı ve hatırlandı")
+
+    def t_forget_app(self, name, **_):
+        return ok("unutuldu") if self.ctx.apps.forget(name.split("|")[0]) else fail("bu isimde öğrenilmiş uygulama yok")
+
+    def _resolve_one(self, path, want_files=True):
+        segs = _segments(path)
+        scored = files.resolve_scored(segs, want_files=want_files)
+        if not scored:
+            return None, fail("bulunamadı", {"path": segs})
+        if _ambiguous(scored):
+            return None, fail("birden fazla eşleşme var, hangisi olduğunu sor", {"candidates": [str(p) for _, p in scored[:4]]})
+        return scored[0][1], None
+
+    def t_open_folder(self, path, **_):
+        p, err = self._resolve_one(path)
+        if err:
+            return err
+        files.open_path(p)
+        return ok(f"{p} açıldı")
+
+    def t_list_folder(self, path, **_):
+        p, err = self._resolve_one(path)
+        if err:
+            return err
+        if p.is_file():
+            return self.t_show_file(str(p))
+        items, nd, nf = files.listing(p)
+        self.ctx.ui.panel({"kind": "listing", "title": p.name or str(p), "path": str(p), "items": items, "dirs": nd, "files": nf})
+        return ok("listelendi ve ekranda gösterildi", {"path": str(p), "folders": nd, "files": nf,
+                                                       "first_items": [i["name"] + ("/" if i["dir"] else "") for i in items[:30]]}, report=True)
+
+    def t_show_file(self, path, **_):
+        p, err = self._resolve_one(path)
+        if err:
+            return err
+        if p.is_dir():
+            return self.t_list_folder(str(p))
+        text = files.read_text(p)
+        self.ctx.ui.panel({"kind": "text", "title": p.name, "path": str(p), "text": text})
+        return ok("içerik ekranda gösterildi", {"path": str(p), "chars": len(text), "start": text[:1200]}, report=True)
+
+    def t_find_files(self, query, **_):
+        hits = files.find(query.split("|")[0])
+        if not hits:
+            return fail("hiçbir şey bulunamadı")
+        items = [{"name": Path(h).name, "dir": Path(h).is_dir(), "path": h} for h in hits]
+        self.ctx.ui.panel({"kind": "listing", "title": f"Arama: {query.split('|')[0]}", "path": "", "items": items, "dirs": 0, "files": len(items)})
+        return ok("bulunanlar ekranda", {"results": hits}, report=True)
+
+    def t_open_url(self, url, browser=None, **_):
+        u = url.strip()
+        if not re.match(r"^[a-z]+://", u):
+            if "." not in u:
+                u = f"www.{norm(u).replace(' ', '')}.com"
+            u = "https://" + u
+        if "youtube.com" in u and not browser:
+            used = self.ctx.youtube.open(browser=None)
+            return ok(f"YouTube açıldı ({used})")
+        used = web.open_url(u, browser or self.ctx.settings.preferred_browser or None)
+        return ok(f"{u} açıldı ({used})")
+
+    def t_web_search(self, query, browser=None, **_):
+        u = "https://www.google.com/search?q=" + urllib.parse.quote_plus(query)
+        used = web.open_url(u, browser or self.ctx.settings.preferred_browser or None)
+        return ok(f"arandı ({used})")
+
+    def t_youtube(self, op, query=None, title=None, speed="normal", direction="down", browser=None, **_):
+        yt = self.ctx.youtube
+        if op == "open":
+            used = yt.open(query, browser)
+            return ok(f"YouTube açıldı ({used})")
+        if op == "search":
+            used = yt.open(query or title or "", browser)
+            return ok(f"YouTube'da '{query or title}' arandı")
+        if op == "play":
+            name = yt.play(title or query or "ilk")
+            return ok(f"'{name}' başlatıldı")
+        if op == "list":
+            titles = yt.visible_titles()
+            if not titles:
+                return fail("ekranda video adı okuyamadım")
+            self.ctx.ui.panel({"kind": "list", "title": "Ekrandaki videolar", "items": titles})
+            return ok("ekrandaki videolar", {"titles": titles}, report=True)
+        if op == "scroll":
+            yt.scroll(direction, speed, continuous=True)
+            self.ctx.hint_listen("scroll")
+            return ok("kaydırılıyor, kullanıcı 'dur' diyene kadar")
+        if op == "scroll_once":
+            yt.scroll(direction, speed, continuous=False)
+            return ok("kaydırıldı")
+        if op == "stop_scroll":
+            yt.stop_scroll()
+            return ok("durduruldu")
+        from .youtube import KEYS
+        if op in KEYS:
+            yt.key(op)
+            return ok(f"{op} yapıldı")
+        return fail(f"bilinmeyen youtube işlemi: {op}")
+
+    def t_browser(self, op, direction="down", speed="normal", **_):
+        wins = web.browser_windows()
+        if not wins:
+            return fail("açık tarayıcı yok")
+        h = self.ctx.youtube.window() or wins[0][0]
+        keys = {"back": "alt+left", "forward": "alt+right", "refresh": "f5", "new_tab": "ctrl+t", "close_tab": "ctrl+w",
+                "top": "home", "bottom": "end"}
+        if op in keys:
+            self.ctx.youtube.stop_scroll()
+            winput.focus(h)
+            winput.press(keys[op])
+            return ok(f"{op} yapıldı")
+        if op == "scroll":
+            self.ctx.youtube.scroller.start(h, direction, speed)
+            self.ctx.hint_listen("scroll")
+            return ok("kaydırılıyor")
+        if op == "stop_scroll":
+            self.ctx.youtube.stop_scroll()
+            return ok("durduruldu")
+        return fail(f"bilinmeyen tarayıcı işlemi: {op}")
+
+    def t_windows_search(self, query, enter=False, **_):
+        appsmod.windows_search(query, enter=bool(enter))
+        return ok("Windows aramasına yazıldı" + (" ve açıldı" if enter else ""))
+
+    def t_system_info(self, topic="all", **_):
+        return ok("bilgiler", system.info(topic), report=True)
+
+    def t_volume(self, op, value=None, **_):
+        if op == "set":
+            v = system.set_volume(int(value))
+        elif op == "up":
+            v = system.change_volume(int(value or 10))
+        elif op == "down":
+            v = system.change_volume(-int(value or 10))
+        elif op == "mute":
+            system.mute(True)
+            return ok("ses kapatıldı")
+        elif op == "unmute":
+            system.mute(False)
+            return ok("ses açıldı")
+        else:
+            return fail("bilinmeyen ses işlemi")
+        return ok(f"ses seviyesi %{v}")
+
+    def t_media(self, op, **_):
+        system.media(op)
+        return ok(f"medya: {op}")
+
+    def t_window(self, op, **_):
+        if op == "show_desktop":
+            system.show_desktop()
+            return ok("masaüstü gösterildi")
+        title = system.window_op(op)
+        return ok(f"{op}: {title}")
+
+    def t_close_app(self, name, **_):
+        closed = system.close_app(name.split("|")[0])
+        return ok(f"kapatıldı: {', '.join(closed)}") if closed else fail("açık penceresi bulunamadı")
+
+    def t_power(self, op, confirmed=False, **_):
+        if op in ("shutdown", "restart") and not confirmed:
+            return fail("bu işlem için önce kullanıcıdan onay al", need_confirm=True)
+        if op == "lock":
+            system.lock()
+        else:
+            system.power(op)
+        return ok({"shutdown": "15 saniye içinde kapanacak", "restart": "15 saniye içinde yeniden başlayacak",
+                   "cancel": "iptal edildi", "sleep": "uyku", "lock": "kilitlendi"}.get(op, op))
+
+    def t_type_text(self, text, **_):
+        winput.type_text(text)
+        return ok("yazıldı")
+
+    def t_press_keys(self, keys, **_):
+        winput.press(keys.replace(" ", "").lower())
+        return ok("basıldı")
+
+    def t_remember(self, fact, **_):
+        facts = self.ctx.memory.data.setdefault("facts", [])
+        if fact not in facts:
+            facts.append(fact)
+            self.ctx.memory.save()
+        return ok("hatırlandı")
+
+    def t_forget(self, fact, **_):
+        facts = self.ctx.memory.data.setdefault("facts", [])
+        best = max(facts, key=lambda f: name_score(fact, f), default=None)
+        if best and name_score(fact, best) > 0.5:
+            facts.remove(best)
+            self.ctx.memory.save()
+            return ok(f"unutuldu: {best}")
+        return fail("böyle bir bilgi yok")
+
+    def t_live_chat(self, on=True, **_):
+        self.ctx.set_live(bool(on))
+        return ok("canlı sohbet " + ("açık" if on else "kapalı"))
+
+    def t_end_session(self, **_):
+        self.ctx.request_end()
+        return ok("oturum kapanıyor")
+
+    SETTING_TYPES = {
+        "wake_phrase": str, "assistant_name": str, "llm_keep_alive_min": int, "follow_up_sec": int,
+        "tts_enabled": bool, "tts_rate": float, "tts_volume": float, "chime": bool, "raise_during_talk": bool,
+        "autostart": bool, "preferred_browser": str, "end_silence_ms": int, "brainstorm_silence_ms": int,
+        "corner": str, "widget_scale": float,
+    }
+
+    def t_set_setting(self, key, value, **_):
+        if key not in self.SETTING_TYPES:
+            return fail(f"bu ayar değiştirilemez: {key}")
+        typ = self.SETTING_TYPES[key]
+        if typ is bool:
+            v = value if isinstance(value, bool) else norm(str(value)) in ("true", "1", "evet", "acik", "on", "ac")
+        else:
+            v = typ(value)
+        if key == "corner" and v not in ("top-right", "top-left", "bottom-right", "bottom-left"):
+            return fail("köşe top-right, top-left, bottom-right ya da bottom-left olmalı")
+        if key == "wake_phrase" and len(norm(v)) < 3:
+            return fail("uyanma sözcüğü çok kısa")
+        self.ctx.apply_setting(key, v)
+        return ok(f"{key} = {v}")
+
+    def t_persona(self, op, name=None, prompt=None, **_):
+        ps = self.ctx.personas
+        if op == "list":
+            return ok("kişilikler", {"personas": ps.summary()}, report=True)
+        if op == "select":
+            p = ps.select(name)
+            self.ctx.ui.settings_changed()
+            return ok(f"aktif kişilik: {p['name']}")
+        if op in ("create", "edit"):
+            if not prompt:
+                return fail("kişilik tarifi (prompt) gerekli")
+            p = ps.upsert(name or "Yeni kişilik", prompt)
+            self.ctx.ui.settings_changed()
+            return ok(f"kişilik kaydedildi ve seçildi: {p['name']}")
+        if op == "delete":
+            ps.delete(name)
+            self.ctx.ui.settings_changed()
+            return ok("silindi")
+        return fail("bilinmeyen kişilik işlemi")
+
+    def t_panel(self, op="show", **_):
+        self.ctx.ui.panel_visible(op != "hide")
+        return ok("panel " + op)
+
+    def t_open_settings(self, **_):
+        self.ctx.ui.open_settings()
+        return ok("ayarlar açıldı")
+
+    def t_tour(self, **_):
+        self.ctx.ui.start_tour()
+        return ok("tur başlıyor")

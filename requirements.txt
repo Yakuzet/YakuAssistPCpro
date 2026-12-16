@@ -1,0 +1,14 @@
+faster-whisper
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10
+piper-tts
+PySide6-Essentials
+sounddevice
+numpy
+httpx
+psutil
+pywin32
+comtypes
+pycaw
+uiautomation
+onnxruntime

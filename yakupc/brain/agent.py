@@ -1,0 +1,316 @@
+import datetime
+import json
+import logging
+import re
+import threading
+import time
+
+from ..textmatch import norm
+from ..tools import web
+from ..tools.registry import TOOL_DOC, Tools
+
+log = logging.getLogger("yakupc.agent")
+
+TOOL_NAMES = [l.split(" ", 1)[0] for l in TOOL_DOC.splitlines() if l.strip()]
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "say": {"type": "string"},
+        "actions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"tool": {"type": "string", "enum": TOOL_NAMES}, "args": {"type": "object"}},
+                "required": ["tool", "args"],
+            },
+        },
+        "ask": {"type": "boolean"},
+        "expect_long": {"type": "boolean"},
+    },
+    "required": ["say", "actions", "ask", "expect_long"],
+}
+
+RULES = """
+ÇIKTI: Her zaman tek bir JSON nesnesi: {"say": "...", "actions": [{"tool": "...", "args": {...}}], "ask": false, "expect_long": false}
+- say: sesli okunacak doğal Türkçe. Markdown, emoji, madde işareti yok. Komutlarda 1 kısa cümle; sohbet ve sorularda gerektiği kadar ama yine de kısa.
+- actions: sırayla çalışacak araçlar; gerek yoksa boş liste.
+- ask: kullanıcıdan cevap bekliyorsan true.
+- expect_long: kullanıcının uzun uzun anlatmasını bekliyorsan (fikir, plan anlatacaksa) true.
+
+KURALLAR:
+1. Ne istendiği netse soru sormadan hemen yap. Belirsizse ya da kullanıcı düşünerek uzun uzun konuşuyorsa (beyin fırtınası) asıl isteği çıkar; emin değilsen tek bir kısa soru sor (ask=true), onay gelince yap. Kullanıcının bir sonraki cevabı, sorduğun soruya cevaptır.
+2. Konuşma ses tanımadan gelir; duyma hatalarını anlamdan düzelt (ör. "yutub" = YouTube, "steem" = Steam).
+3. Araç sonuçları "SONUÇ:" mesajıyla gelir. Başarısızsa nedenini kısaca söyle ve ne yapılabileceğini sor. Uygulama bulunamazsa nerede olduğunu sor; kullanıcı yeri söyleyince learn_app çağır. "birden fazla eşleşme" sonucu gelirse adayları söyleyip hangisi olduğunu sor.
+4. Veri dönen araçlarda (system_info, list_folder, show_file, find_files, youtube list, persona list) ilk say çok kısa olsun ("Bakıyorum."); asıl cevabı SONUÇ gelince ver. Listeyi tek tek okuma, özetle; liste zaten ekranda.
+5. Kapatma, silme, bilgisayarı kapatma ya da yeniden başlatma gibi geri dönüşü zor işlerden önce onay iste.
+6. "kapanabilirsin", "tamam bu kadar", "görüşürüz", "sağ ol yeter" → end_session ve kısa bir veda.
+7. "canlı sohbet başlat/aç" → live_chat {on:true}; say ile kısaca onayla ve nasıl biteceğini söyle ("tamam kapanabilirsin" demesi yeterli).
+8. Klasör ve dosya yolları segment listesidir. İlk segment bilinen bir yer (desktop, documents, downloads, pictures, music, videos, profile) ya da sürücü ("C:", "D:") olabilir; bilinmiyorsa doğrudan klasör adıyla başla. Diskteki adlar İngilizce olabilir: her segmente Türkçe|İngilizce alternatif yaz ("hikaye|story|stories", "uygulamalar|apps|applications"). Söylenen ekleri at ("hikayeler dosyasının" → "hikaye|hikayeler|story|stories").
+9. "dosya" klasör anlamında da kullanılır. "içindekileri göster / neler var" → list_folder. "aç" → open_folder. Birden fazla klasör istenirse her biri için ayrı araç çağır.
+10. Uygulama ve oyunlarda resmi adı ve alternatifleri yaz ("Counter-Strike 2|cs2", "Hesap Makinesi|Calculator"). "Steam'i aç sonra X'i başlat" gibi zincirlerde her biri ayrı open_app.
+11. YouTube: "aşağı kaydır/sürükle/in" → youtube scroll (yavaşça→slow, hızlıca→fast), "dur/tamam/yeter" → stop_scroll, "X videosunu aç/başlat/oynat" → play {title}, "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume. YouTube açık değilse önce youtube open.
+12. Tarayıcı yalnızca kullanıcı adını söylediyse belirtilir; yoksa varsayılan tarayıcı kullanılır.
+13. Bilmediğin şeyi uydurma. Bilgisayar durumu sorulursa system_info kullan. Saat ve tarihi BAĞLAM'dan bil.
+14. Kullanıcı kişisel bir bilgi verip hatırlamanı isterse remember kullan.
+"""
+
+
+FAST_STOP = {"dur", "tamam dur", "dur dur", "yeter", "durdur", "tamam", "stop", "kes", "dur artik", "tamam yeter", "bekle"}
+FAST_END = re.compile(r"^(tamam |peki |eyvallah |sag ol |tesekkurler |tesekkur ederim )*(sen )?(artik )?(kapanabilirsin|kapan|gorusuruz|bu kadar yeter|simdilik bu kadar|uyuyabilirsin|uyu)( artik)?$")
+FAST_LIVE = re.compile(r"^(hadi )?(bir )?canli (sohbet|muhabbet|konusma)(i|yi)? ?(baslat|ac|basla|baslatalim|yapalim|acalim)?$")
+FAST_YT = {
+    "tam ekran": "fullscreen", "tam ekran yap": "fullscreen", "tam ekrana al": "fullscreen", "tam ekran ac": "fullscreen",
+    "tam ekrandan cik": "exit_fullscreen", "kucult": "exit_fullscreen",
+    "sinema modu": "theater", "sinema moduna al": "theater", "sinema modu ac": "theater", "sinema moduna gec": "theater",
+    "videoyu durdur": "pause", "duraklat": "pause", "videoyu duraklat": "pause",
+    "devam et": "resume", "devam": "resume", "oynat": "resume", "videoyu oynat": "resume",
+    "sessize al": "mute", "sonraki video": "next", "sonraki videoya gec": "next", "altyazi ac": "captions", "altyaziyi ac": "captions",
+    "ileri sar": "forward", "geri sar": "back",
+}
+
+
+class Agent:
+    def __init__(self, settings, llm, speaker, listener_ref, apps, youtube, memory, personas, ui):
+        self.settings = settings
+        self.llm = llm
+        self.speaker = speaker
+        self.listener_ref = listener_ref
+        self.apps = apps
+        self.youtube = youtube
+        self.memory = memory
+        self.personas = personas
+        self.ui = ui
+        self.tools = Tools(self)
+        self.history = []
+        self.last_turn = 0.0
+        self.live = False
+        self.settings_context = False
+        self._end_requested = False
+        self._listen_hint = None
+        self.lock = threading.Lock()
+        self.cancel = threading.Event()
+        self.on_setting_changed = lambda key, value: None
+        self.thread = None
+
+    @property
+    def listener(self):
+        return self.listener_ref()
+
+    def hint_listen(self, kind):
+        self._listen_hint = kind
+
+    def set_live(self, on):
+        self.live = on
+        self.ui.live(on)
+
+    def request_end(self):
+        self._end_requested = True
+
+    def apply_setting(self, key, value):
+        setattr(self.settings, key, value)
+        self.settings.save()
+        self.on_setting_changed(key, value)
+        self.ui.settings_changed()
+
+    def system_prompt(self):
+        s = self.settings
+        p = self.personas.active()
+        facts = self.memory.data.get("facts", [])
+        learned = self.memory.data.get("apps", {})
+        now = datetime.datetime.now()
+        days = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
+        ctx = [
+            f"Saat {now:%H:%M}, {now:%d.%m.%Y} {days[now.weekday()]}.",
+            f"Varsayılan tarayıcı: {web.default_browser()}." + (f" Kullanıcının tercih ettiği tarayıcı: {s.preferred_browser}." if s.preferred_browser else ""),
+            "Canlı sohbet modu AÇIK: kullanıcı uyanma sözcüğü söylemeden konuşuyor." if self.live else "Canlı sohbet modu kapalı.",
+        ]
+        try:
+            yt = self.youtube.window()
+            ctx.append("Açık bir YouTube penceresi var." if yt else "Açık YouTube penceresi yok.")
+            if self.youtube.scroller.active:
+                ctx.append("Şu an sayfa kaydırılıyor.")
+        except Exception:
+            pass
+        if learned:
+            ctx.append("Kullanıcının öğrettiği uygulamalar: " + ", ".join(v.get("name", k) for k, v in list(learned.items())[:30]) + ".")
+        if facts:
+            ctx.append("Kullanıcı hakkında bildiklerin: " + " | ".join(facts[-30:]))
+        if self.settings_context:
+            ctx.append("Kullanıcı şu an AYARLAR penceresinde ve senden ayarlarda yardım istiyor. Ayarları set_setting, kişilikleri persona ile değiştir. "
+                       "Geçerli ayarlar: " + json.dumps({k: getattr(s, k) for k in Tools.SETTING_TYPES}, ensure_ascii=False)
+                       + " Kişilikler: " + json.dumps(self.personas.summary(), ensure_ascii=False))
+        return (
+            f"Sen {s.assistant_name}'sun: Windows bilgisayarda yerel çalışan, Türkçe konuşan sesli bir masaüstü asistanı. "
+            "Kullanıcı bilgisayarını klavye ve fare kullanmadan seninle konuşarak yönetir. "
+            f"Uyanma sözcüğün \"{s.wake_phrase}\".\n\nKİŞİLİĞİN: {p['prompt']}\n"
+            f"{RULES}\nARAÇLAR:\n{TOOL_DOC}\n\nBAĞLAM: " + " ".join(ctx)
+        )
+
+    def busy(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def submit(self, text: str, source: str = "voice"):
+        if self.busy():
+            self.cancel.set()
+            self.speaker.stop()
+            self.thread.join(timeout=3)
+        self.cancel = threading.Event()
+        self.thread = threading.Thread(target=self._process, args=(text, source), daemon=True, name="agent")
+        self.thread.start()
+
+    def _fast(self, text: str):
+        n = norm(text).replace("'", "")
+        n = re.sub(r"^(hey |lutfen |bir )", "", n).strip(" .")
+        if self.youtube.scroller.active and (n in FAST_STOP or n.startswith("dur")):
+            self.youtube.stop_scroll()
+            return {"say": "", "done": True}
+        if FAST_END.match(n):
+            return {"say": "Görüşürüz.", "end": True}
+        if FAST_LIVE.match(n):
+            self.set_live(True)
+            return {"say": "Canlı sohbet açık. Artık uyanma sözcüğü söylemeden konuşabilirsin; bitirmek için tamam kapanabilirsin demen yeterli."}
+        if n in FAST_YT:
+            try:
+                if self.youtube.window():
+                    self.youtube.key(FAST_YT[n])
+                    return {"say": ""}
+            except Exception:
+                return None
+        return None
+
+    def _process(self, text, source):
+        cancel = self.cancel
+        self._end_requested = False
+        self._listen_hint = None
+        lst = self.listener
+        if lst:
+            lst.set_busy(True)
+        self.ui.user_text(text)
+        self.ui.state("thinking")
+        result = {"ask": False, "expect_long": False}
+        try:
+            if time.time() - self.last_turn > 600 and not self.live:
+                self.history = []
+            fast = self._fast(text)
+            if fast is not None:
+                if fast.get("say"):
+                    self.ui.assistant_text(fast["say"], True)
+                    self.speaker.say(fast["say"])
+                if fast.get("end"):
+                    self._end_requested = True
+                self.history.append({"role": "user", "content": text})
+                if fast.get("say"):
+                    self.history.append({"role": "assistant", "content": json.dumps({"say": fast["say"], "actions": [], "ask": False, "expect_long": False}, ensure_ascii=False)})
+            else:
+                result = self._llm_turn(text, cancel, speak=(source == "voice" or self.live))
+            self.last_turn = time.time()
+        except Exception as e:
+            log.exception("agent failed")
+            msg = "Dil modeline ulaşamadım. Ollama çalışıyor mu kontrol eder misin?" if "connect" in str(e).lower() else f"Bir hata oldu: {e}"
+            self.ui.assistant_text(msg, True)
+            self.speaker.say(msg)
+        finally:
+            if lst:
+                lst.set_busy(False)
+        self._after(result, cancel)
+
+    def _llm_turn(self, text, cancel, speak=True):
+        self.history.append({"role": "user", "content": text})
+        self.history = self.history[-24:]
+        last = {"ask": False, "expect_long": False}
+        for round_ in range(4):
+            if cancel.is_set():
+                break
+            buf = {"pending": "", "spoken": "", "shown": ""}
+
+            def on_say(delta):
+                buf["pending"] += delta
+                buf["shown"] += delta
+                self.ui.assistant_text(buf["shown"], False)
+                parts = re.split(r"(?<=[.!?…])\s+", buf["pending"])
+                if len(parts) > 1:
+                    for sent in parts[:-1]:
+                        if speak and sent.strip():
+                            self.speaker.say(sent)
+                    buf["pending"] = parts[-1]
+
+            messages = [{"role": "system", "content": self.system_prompt()}] + self.history
+            t0 = time.time()
+            resp = self.llm.chat(messages, schema=SCHEMA, on_say=on_say, cancel=cancel)
+            log.info("llm %.2fs: %s", time.time() - t0, json.dumps(resp, ensure_ascii=False)[:600])
+            if speak and buf["pending"].strip():
+                self.speaker.say(buf["pending"])
+            say = resp.get("say") or buf["shown"]
+            if say and say != buf["shown"]:
+                if speak and not buf["shown"]:
+                    self.speaker.say(say)
+            self.ui.assistant_text(say, True)
+            actions = [a for a in (resp.get("actions") or []) if isinstance(a, dict) and a.get("tool")]
+            self.history.append({"role": "assistant", "content": json.dumps(
+                {"say": say, "actions": actions, "ask": bool(resp.get("ask")), "expect_long": bool(resp.get("expect_long"))}, ensure_ascii=False)})
+            last = {"ask": bool(resp.get("ask")), "expect_long": bool(resp.get("expect_long"))}
+            if not actions:
+                break
+            results = []
+            for a in actions:
+                if cancel.is_set():
+                    break
+                self.ui.action(a["tool"], a.get("args") or {})
+                r = self.tools.run(a["tool"], a.get("args") or {})
+                log.info("tool %s %s -> %s", a["tool"], a.get("args"), json.dumps(r, ensure_ascii=False, default=str)[:400])
+                results.append({"tool": a["tool"], **{k: v for k, v in r.items() if k != "report"}})
+                if not r.get("ok") and a["tool"] not in ("open_app",):
+                    if any(x["tool"] != a["tool"] for x in actions[actions.index(a) + 1:]):
+                        results.append({"note": "önceki adım başarısız olduğu için kalan adımlar çalıştırılmadı"})
+                        break
+                if self._end_requested:
+                    break
+            needs = any(not r.get("ok", True) or r.get("data") is not None for r in results if "tool" in r)
+            needs = needs and not self._end_requested
+            if not needs:
+                break
+            self.history.append({"role": "user", "content": "SONUÇ: " + json.dumps(results, ensure_ascii=False, default=str)[:6000]})
+        return last
+
+    def _after(self, result, cancel):
+        if cancel.is_set():
+            return
+        lst = self.listener
+        if self._end_requested:
+            self.end_session(speak=False)
+            return
+        if not lst:
+            return
+        if self._listen_hint == "scroll" or self.youtube.scroller.active:
+            lst.listen(timeout=95)
+        elif self.live:
+            lst.listen(timeout=300, long_form=result.get("expect_long", False))
+        elif result.get("ask"):
+            lst.listen(timeout=max(12, self.settings.follow_up_sec), long_form=result.get("expect_long", False))
+        else:
+            lst.listen(timeout=self.settings.follow_up_sec)
+
+    def on_listen_timeout(self):
+        if self.live:
+            msg = "Bir süredir sessizsin, canlı sohbeti kapatıyorum."
+            self.ui.assistant_text(msg, True)
+            self.speaker.say(msg)
+            self.end_session(speak=False)
+        else:
+            self.youtube.stop_scroll()
+            self.ui.state("sleep")
+
+    def end_session(self, speak=True):
+        if speak:
+            self.speaker.say("Görüşürüz.")
+        self.set_live(False)
+        self.youtube.stop_scroll()
+        self.history = []
+        self.settings_context = False
+        self.speaker.wait(8)
+        threading.Thread(target=self.llm.unload, daemon=True).start()
+        lst = self.listener
+        if lst:
+            lst.sleep()
+        self.ui.session_ended()
