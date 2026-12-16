@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..textmatch import name_score, norm
 from . import apps as appsmod
-from . import audio_out, files, system, web, winput
+from . import audio_out, discord, files, gamestores, system, web, winput, ytmusic
 
 log = logging.getLogger("yakupc.tools")
 
@@ -39,10 +39,14 @@ open_url {url, browser?}: siteyi aç. browser yalnızca kullanıcı belirtirse (
 web_search {query, browser?}: Google'da ara.
 youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater (sinema modu), exit_theater (normal görünüm), pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
 browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, speed), stop_scroll, top, bottom.
+game_install {name, store?}: oyun indir/kur. store = steam ya da epic, kullanıcı söylemediyse boş bırak (Epic kütüphanesinde varsa Epic, yoksa Steam). Birden fazla oyun dönerse seçenekleri sayıp hangisi diye sor.
+steam_account {name?, confirmed?}: Steam hesabını değiştir (Steam kapanıp o hesapla açılır). name = kullanıcının söylediği hesap/takma ad; boşsa hesapları sayar ("hesabımı değiştir" gibi ad yoksa önce boş çağırıp hesapları say ve sor). confirmed'i ilk çağrıda asla gönderme; yalnızca araç açık oyun var deyip kullanıcı evet derse confirmed=true.
 windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
 volume {op, value?}: op = set (value 0-100), up, down (value = kaç puan, varsayılan 10), mute, unmute.
 audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıcının kelimesi aynen: "kulaklık", "hoparlör", "laptop", "harici", "monitör" ya da "JBL" gibi bir ad. Cihazı araç seçer; sen seçme, önce sorma. Araç seçenek dönerse onları sayıp hangisi diye sor, cevaptaki adla tekrar çağır. Hangi çıkışlar var sorusunda target="liste", şu an hangisi sorusunda target="şu an".
+discord {op, channel?, server?}: op = join (ses kanalına gir; channel kanal adı, server kullanıcı sunucu söylediyse), leave (ses kanalından çık), mute (mikrofon aç/kapat), deafen (sağırlaştır aç/kapat).
+music {op, name?, shuffle?}: YouTube Music. op = playlist (name = kullanıcının playlist adı; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op}: close, minimize, maximize, switch, show_desktop (öndeki pencere için).
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
@@ -323,6 +327,61 @@ class Tools:
         if r["ok"]:
             return ok(r["msg"], data or None)
         return fail(r["msg"], data or None, need_choice=bool(r.get("ask")))
+
+    def _store_result(self, r):
+        data = {k: r[k] for k in ("options",) if k in r}
+        if r.get("ok"):
+            return ok(r["msg"], data or None, report=bool(r.get("already")))
+        return fail(r["msg"], data or None, need_confirm=bool(r.get("need_confirm")))
+
+    def t_game_install(self, name, store=None, **_):
+        st = norm(str(store or ""))
+        if "epic" in st:
+            return self._store_result(gamestores.epic_install(name))
+        if "steam" in st or not gamestores.epic_owned():
+            return self._store_result(gamestores.steam_install(name))
+        owned = [(o["app"], o["title"]) for o in gamestores.epic_owned()]
+        hit, _ = gamestores._best(name, owned, threshold=0.75)
+        if hit or not gamestores.steam_dir():
+            return self._store_result(gamestores.epic_install(name))
+        return self._store_result(gamestores.steam_install(name))
+
+    def t_steam_account(self, name=None, confirmed=False, **_):
+        if not name:
+            accs = gamestores.steam_accounts()
+            if not accs:
+                return fail("Steam'de kayıtlı hesap yok")
+            cur = next((a["persona"] for a in accs if a["current"]), None)
+            return ok("Steam hesapları", {"accounts": [a["persona"] for a in accs], "current": cur}, report=True)
+        return self._store_result(gamestores.steam_switch(str(name), bool(confirmed)))
+
+    def t_discord(self, op, channel=None, server=None, **_):
+        if op == "join":
+            if not channel:
+                return fail("hangi ses kanalı olduğunu sor")
+            return self._store_result(discord.join_voice(str(channel), server))
+        if op == "leave":
+            return self._store_result(discord.leave_voice())
+        if op in ("mute", "deafen"):
+            return self._store_result(discord.toggle(op))
+        return fail(f"bilinmeyen discord işlemi: {op}")
+
+    def t_music(self, op, name=None, shuffle=False, **_):
+        if op == "open":
+            h, how = ytmusic.open_app()
+            return ok("YouTube Music açıldı") if h else fail("YouTube Music açılamadı")
+        if op == "playlist":
+            if not name:
+                return fail("hangi playlist olduğunu sor")
+            return self._store_result(ytmusic.play_playlist(str(name), bool(shuffle)))
+        if op == "search":
+            if not name:
+                return fail("ne çalayım diye sor")
+            return self._store_result(ytmusic.play_search(str(name)))
+        if op in ("pause", "resume", "next", "previous"):
+            ytmusic.control(op)
+            return ok("tamam")
+        return fail(f"bilinmeyen müzik işlemi: {op}")
 
     def t_power(self, op, confirmed=False, **_):
         if op in ("shutdown", "restart") and not confirmed:
