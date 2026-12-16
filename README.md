@@ -1,3 +1,5 @@
+$\color{gray}{\scriptsize\textsf{AI copilot used}}$
+
 # YakuAssistPCpro
 
 An offline voice assistant for Windows desktops. Say the wake phrase, speak naturally, and the assistant
