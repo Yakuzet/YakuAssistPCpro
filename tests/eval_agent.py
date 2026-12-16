@@ -18,6 +18,31 @@ from yakupc.tools import web
 
 web.default_browser = lambda: "edge"
 
+OUTPUTS = {
+    "laptop": {"name": "laptop hoparlörü", "full_name": "Speakers (Realtek(R) Audio)", "kind": "laptop hoparlörü", "default": True},
+    "harici": {"name": "JBL Flip 5", "full_name": "JBL Flip 5 Stereo", "kind": "harici hoparlör", "default": False},
+    "kulaklik": {"name": "HyperX kulaklık", "full_name": "Headphones (HyperX Cloud II)", "kind": "kulaklık", "default": False},
+}
+
+
+def fake_audio_output(target):
+    t = norm(str(target or ""))
+    if t in ("liste", "list", "hepsi", "cikislar"):
+        return {"ok": True, "msg": "ses çıkışları", "data": {"outputs": list(OUTPUTS.values())}}
+    if t in ("su an", "suan", "simdiki", "current", "hangisi"):
+        return {"ok": True, "msg": "şu an ses laptop hoparlörü üzerinden çıkıyor", "data": {"device": OUTPUTS["laptop"]}}
+    if not t:
+        return {"ok": False, "msg": "hangi çıkış olduğunu sor"}
+    for key, words in (("harici", ("harici", "jbl", "dis", "flip")), ("laptop", ("laptop", "dahili", "realtek", "bilgisayarin")),
+                       ("kulaklik", ("kulak", "headphone", "hyperx"))):
+        if any(w in t for w in words):
+            return {"ok": True, "msg": f"ses çıkışı {OUTPUTS[key]['name']} oldu", "data": {"device": OUTPUTS[key]}}
+    if "hoparlor" in t or "speaker" in t:
+        return {"ok": False, "msg": "birden fazla uygun çıkış var, hangisi olsun diye sor",
+                "data": {"options": [OUTPUTS["laptop"], OUTPUTS["harici"]]}, "need_choice": True}
+    return {"ok": False, "msg": f"'{target}' için açık bir ses çıkışı bulamadım", "data": {"options": list(OUTPUTS.values())}}
+
+
 FAKE_INFO = {
     "time": "16.12.2026 14:30", "os": "Windows 11 Pro", "computer_name": "MASAUSTU",
     "cpu": {"name": "AMD Ryzen 7 7800X3D 8-Core Processor", "usage_pct": 7.5, "cores": 8, "threads": 16},
@@ -113,6 +138,8 @@ class StubTools:
                 return {"ok": False, "msg": "birden fazla eşleşme var, hangisi olduğunu sor", "data": {"candidates": cands}}
         if tool in ("open_folder", "list_folder", "show_file") and any(m in flat for m in self.missing):
             return {"ok": False, "msg": "bulunamadı", "data": {"path": args.get("path")}}
+        if tool in ("youtube", "volume", "power", "media", "window", "browser", "persona") and not args.get("op"):
+            return {"ok": False, "msg": f"{tool} için argümanlar hatalı: missing 1 required positional argument: 'op'"}
         if tool == "open_app":
             name = norm(str(args.get("name", "")))
             if any(u in name for u in self.unknown):
@@ -152,6 +179,8 @@ class StubTools:
             if args.get("op") in ("shutdown", "restart") and not args.get("confirmed"):
                 return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
             return {"ok": True, "msg": "15 saniye içinde kapanacak" if args.get("op") == "shutdown" else "tamam"}
+        if tool == "audio_output":
+            return fake_audio_output(args.get("target"))
         if tool == "volume":
             return {"ok": True, "msg": "ses seviyesi %30" if args.get("op") == "set" else "ses seviyesi değişti"}
         if tool == "live_chat":
@@ -362,6 +391,14 @@ CASES = [
     {"id": "persona_list", "group": "settings", "steps": [{"u": "hangi kişilikler var", "expect": [call("persona", op="list")]}]},
     {"id": "set_tts_rate", "group": "settings", "steps": [{"u": "biraz daha hızlı konuş", "expect": [call("set_setting", key="tts_rate", value=lambda v: _num(v) > 1.0)]}]},
     {"id": "set_followup", "group": "settings", "steps": [{"u": "cevap bekleme süreni 15 saniye yap", "expect": [call("set_setting", key="follow_up_sec", value=15)]}]},
+    {"id": "audio_headphones", "group": "audio", "steps": [{"u": "sesi kulaklığa ver", "expect": [call("audio_output", target="kulak")], "ask": False}]},
+    {"id": "audio_speaker_choice", "group": "audio", "steps": [
+        {"u": "hoparlöre geç", "expect": [call("audio_output", target="hoparl")], "ask": True, "say": "jbl|harici|laptop"},
+        {"u": "harici olana", "expect": [call("audio_output", target="harici|jbl")]},
+    ]},
+    {"id": "audio_list", "group": "audio", "steps": [{"u": "hangi ses çıkışları var", "expect": [call("audio_output", target="liste")], "say": "jbl|kulaklık"}]},
+    {"id": "audio_current", "group": "audio", "steps": [{"u": "ses şu an nereden çıkıyor", "expect": [call("audio_output", target="şu an|su an")], "say": "laptop"}]},
+    {"id": "audio_jbl", "group": "audio", "steps": [{"u": "müziği JBL'den çal", "expect": [call("audio_output", target="jbl")]}]},
     {"id": "chat_python", "group": "chat", "steps": [{"u": "python'da bir liste nasıl ters çevrilir", "no_actions": True, "say": "reverse|[::-1]|reversed"}]},
 ]
 
