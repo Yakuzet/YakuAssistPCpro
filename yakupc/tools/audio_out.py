@@ -202,4 +202,5 @@ def switch(target):
     if o.default:
         return {"ok": True, "msg": f"ses zaten {o.spoken} üzerinden çıkıyor", "device": o.as_dict()}
     set_default(o)
+    o.default = True
     return {"ok": True, "msg": f"ses çıkışı {o.spoken} oldu", "device": o.as_dict()}
