@@ -45,7 +45,7 @@ windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonuc
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
 volume {op, value?}: op = set (value 0-100 arası sayı; "sonuna kadar" = 100), up, down (value = kaç puan, varsayılan 10; "biraz aç/kıs" → up/down), mute, unmute.
 audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıcının kelimesi aynen: "kulaklık", "hoparlör", "laptop", "harici", "monitör" ya da "JBL" gibi bir ad. Cihazı araç seçer; sen seçme, önce sorma. Araç seçenek dönerse onları sayıp hangisi diye sor, cevaptaki adla tekrar çağır. Hangi çıkışlar var sorusunda target="liste", şu an hangisi sorusunda target="şu an".
-discord {op, channel?, server?}: op = join (ses kanalına gir; channel kanal adı, server kullanıcı sunucu söylediyse), leave (ses kanalından çık), mute (mikrofon aç/kapat), deafen (sağırlaştır aç/kapat).
+discord {op, channel?, server?}: Discord sesli kanalları (ses kanalı, sesli sohbet, voice, voice chat, konuşma, odası). op = join (kanala gir/katıl; channel = yalnızca kanal adı, "kanalı" kelimesi olmadan; server = kullanıcı sunucu adı söylediyse o ad: "oyun sunucusundaki lobi kanalı" → channel "lobi", server "oyun"), leave ("sesten/voice'tan/kanaldan/konuşmadan çık", "bağlantıyı kes"), mute ("mikrofonumu kapat", "beni sustur", "sesimi kapat"), unmute ("mikrofonumu aç", "susturmayı kaldır"), deafen ("sağırlaştır", "kulaklığımı kapat", "kimseyi duymayayım"), undeafen ("sağırlaştırmayı kaldır", "kulaklığımı aç"), toggle_mute / toggle_deafen (yalnızca "aç ya da kapat" belirsizse), status (susturulmuş muyum, kanalda mıyım).
 music {op, name?, shuffle?}: YouTube Music. op = playlist (name = kullanıcının playlist adı; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op, app?}: close, minimize, maximize, restore (küçültülmüşü geri aç), focus (öne getir), show_desktop. app = kullanıcı bir uygulama/pencere adı söylediyse ("Edge penceresini küçült" → app "Edge"); söylemediyse boş bırak, öndeki pencere kullanılır.
@@ -387,8 +387,13 @@ class Tools:
             return self._store_result(discord.join_voice(str(channel), server))
         if op == "leave":
             return self._store_result(discord.leave_voice())
-        if op in ("mute", "deafen"):
-            return self._store_result(discord.toggle(op))
+        if op == "status":
+            r = discord.status()
+            return ok(r["msg"], r["data"], report=True) if r["ok"] else fail(r["msg"])
+        audio = {"mute": ("mute", True), "unmute": ("mute", False), "toggle_mute": ("mute", None),
+                 "deafen": ("deafen", True), "undeafen": ("deafen", False), "toggle_deafen": ("deafen", None)}
+        if op in audio:
+            return self._store_result(discord.set_audio(*audio[op]))
         return fail(f"bilinmeyen discord işlemi: {op}")
 
     def t_music(self, op, name=None, shuffle=False, **_):

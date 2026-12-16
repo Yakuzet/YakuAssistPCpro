@@ -71,7 +71,7 @@ def _switcher_items(h):
         root = auto.ControlFromHandle(h)
         t0 = time.time()
         for c, _ in auto.WalkControl(root, includeTop=False, maxDepth=40):
-            if time.time() - t0 > 3:
+            if time.time() - t0 > 5:
                 break
             try:
                 if c.ControlTypeName == "ListItemControl":
@@ -83,7 +83,13 @@ def _switcher_items(h):
     return out
 
 
+def _strip(name, words):
+    return re.sub(rf"\s+({words})\w*$", "", str(name or "").strip(), flags=re.I).strip()
+
+
 def join_voice(channel, server=None):
+    channel = _strip(channel, "ses kanal|sesli kanal|kanal|odas|voice")
+    server = _strip(server, "sunucu|server") or None
     h = ensure_open()
     if not h:
         return {"ok": False, "msg": "Discord açılamadı"}
@@ -115,43 +121,115 @@ def join_voice(channel, server=None):
     return {"ok": True, "msg": f"Discord'da '{channel}' ses kanalına giriliyor"}
 
 
-def _find_button(h, pattern):
+PANEL = re.compile(r"^(user status and settings|kullanıcı durumu ve ayarları|kullanici durumu ve ayarlari)", re.I)
+BUTTONS = {
+    "mute": re.compile(r"^(mute|unmute|sustur|susturmayı kaldır|sesi kapat|sesi aç|mikrofonu kapat|mikrofonu aç)$", re.I),
+    "deafen": re.compile(r"^(deafen|undeafen|sağırlaştır|sağırlaştırmayı kaldır|hoparlörü kapat|hoparlörü aç)$", re.I),
+    "disconnect": re.compile(r"^(disconnect|bağlantıyı kes|bağlantıyı kopar)$", re.I),
+}
+HOTKEYS = {"mute": "ctrl+shift+m", "deafen": "ctrl+shift+d"}
+
+
+def _panel_buttons(h, deadline=8.0):
     import uiautomation as auto
+    found = {}
     with _lock:
+        auto.SetGlobalSearchTimeout(1)
         root = auto.ControlFromHandle(h)
         t0 = time.time()
+        panel = None
         for c, _ in auto.WalkControl(root, includeTop=False, maxDepth=40):
-            if time.time() - t0 > 3:
+            if time.time() - t0 > deadline:
                 break
             try:
-                if c.ControlTypeName == "ButtonControl" and re.search(pattern, c.Name or "", re.I):
-                    return c
+                if c.ControlTypeName == "GroupControl" and PANEL.search(c.Name or ""):
+                    panel = c
+                    break
             except Exception:
                 continue
-    return None
+        scope = panel or root
+        for c, _ in auto.WalkControl(scope, includeTop=False, maxDepth=25):
+            if time.time() - t0 > deadline:
+                break
+            try:
+                if c.ControlTypeName != "ButtonControl":
+                    continue
+                for key, pat in BUTTONS.items():
+                    if key not in found and pat.search((c.Name or "").strip()):
+                        found[key] = c
+                if len(found) == len(BUTTONS):
+                    break
+            except Exception:
+                continue
+    return found
+
+
+def _state(btn):
+    try:
+        return btn.GetTogglePattern().ToggleState == 1
+    except Exception:
+        return None
+
+
+def _press(btn):
+    with _lock:
+        for how in ("toggle", "invoke"):
+            try:
+                if how == "toggle":
+                    btn.GetTogglePattern().Toggle()
+                else:
+                    btn.GetInvokePattern().Invoke()
+                return True
+            except Exception:
+                continue
+    r = btn.BoundingRectangle
+    old = winput.cursor()
+    winput.click(r.xcenter(), r.ycenter())
+    winput.move(*old)
+    return True
+
+
+def status():
+    h = window()
+    if not h:
+        return {"ok": False, "msg": "Discord açık değil"}
+    b = _panel_buttons(h)
+    return {"ok": True, "msg": "Discord durumu", "data": {
+        "in_voice": "disconnect" in b, "muted": _state(b["mute"]) if "mute" in b else None,
+        "deafened": _state(b["deafen"]) if "deafen" in b else None}}
 
 
 def leave_voice():
     h = window()
     if not h:
         return {"ok": False, "msg": "Discord açık değil"}
-    b = _find_button(h, r"^(disconnect|bağlantıyı kes|bağlantıyı kopar)")
+    b = _panel_buttons(h).get("disconnect")
     if not b:
-        return {"ok": True, "msg": "şu an bir ses kanalında görünmüyorsun"}
-    try:
-        b.GetInvokePattern().Invoke()
-    except Exception:
-        r = b.BoundingRectangle
-        old = winput.cursor()
-        winput.click(r.xcenter(), r.ycenter())
-        winput.move(*old)
+        return {"ok": True, "msg": "şu an bir ses kanalında değilsin"}
+    _press(b)
     return {"ok": True, "msg": "ses kanalından çıkıldı"}
 
 
-def toggle(op):
+def set_audio(kind, on=None):
     h = window()
     if not h:
         return {"ok": False, "msg": "Discord açık değil"}
-    winput.focus(h)
-    winput.press({"mute": "ctrl+shift+m", "deafen": "ctrl+shift+d"}[op])
-    return {"ok": True, "msg": {"mute": "mikrofon açıldı/kapandı", "deafen": "kulaklık sesi açıldı/kapandı"}[op]}
+    names = {"mute": ("mikrofon kapatıldı", "mikrofon açıldı", "mikrofon zaten kapalı", "mikrofon zaten açık"),
+             "deafen": ("sağırlaştırıldı", "sağırlaştırma kaldırıldı", "zaten sağırlaştırılmış", "zaten sağırlaştırılmamış")}[kind]
+    btn = _panel_buttons(h).get(kind)
+    cur = _state(btn) if btn else None
+    if btn is None or cur is None:
+        winput.focus(h)
+        winput.press(HOTKEYS[kind])
+        if on is None:
+            return {"ok": True, "msg": f"{names[0]}/{names[1]} (kısayol)"}
+        return {"ok": True, "msg": f"durumu okuyamadım, kısayolla değiştirdim; {names[0] if on else names[1]} olmalı"}
+    target = (not cur) if on is None else bool(on)
+    if cur == target:
+        return {"ok": True, "msg": names[2] if target else names[3]}
+    _press(btn)
+    time.sleep(0.3)
+    after = _state(btn)
+    if after is not None and after != target:
+        return {"ok": False, "msg": "Discord düğmesine bastım ama durum değişmedi"}
+    return {"ok": True, "msg": names[0] if target else names[1]}

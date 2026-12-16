@@ -14,6 +14,16 @@ def test_accepts_variants(text):
     assert match(text, "hey yaku") is not None
 
 
+@pytest.mark.parametrize("text", ["Yaku, Steam'i aç", "Yaku. Saat kaç?", "Yaku!", "Hey Yaku Steam'i aç", "hey yakup youtube aç"])
+def test_name_called(text):
+    assert match(text, "hey yaku") is not None
+
+
+@pytest.mark.parametrize("text", ["Yaku da garip çevirmişler", "Yaku bunu bilmez", "Yakup geldi mi bugün"])
+def test_name_in_sentence_is_not_a_call(text):
+    assert match(text, "hey yaku") is None
+
+
 @pytest.mark.parametrize("text", ["Bugün hava çok güzel", "Yakında gelirim", "Yakup nerede", "Yakup bey geldi mi", ""])
 def test_rejects_unrelated(text):
     assert match(text, "hey yaku") is None

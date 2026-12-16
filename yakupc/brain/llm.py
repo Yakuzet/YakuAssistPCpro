@@ -105,9 +105,13 @@ class Llm:
         exe = ollama_exe()
         if not exe:
             return False
+        tray = Path(exe).with_name("ollama app.exe")
         try:
-            subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW | subprocess.DETACHED_PROCESS,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if tray.exists():
+                subprocess.Popen([str(tray)], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+            else:
+                subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception as e:
             log.error("ollama serve failed: %s", e)
             return False
