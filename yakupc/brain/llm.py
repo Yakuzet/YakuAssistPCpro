@@ -21,6 +21,8 @@ def ollama_exe():
     return str(cand) if cand.exists() else None
 
 
+NUM_CTX = 8192
+
 class SayStream:
     def __init__(self, on_delta):
         self.on_delta = on_delta
@@ -84,6 +86,8 @@ class Llm:
         self.lock = threading.Lock()
         self.last_used = 0.0
         self.loaded = False
+        self.loading = False
+        self._warming = threading.Event()
 
     @property
     def host(self):
@@ -143,17 +147,35 @@ class Llm:
         return f"{max(1, int(self.s.llm_keep_alive_min))}m"
 
     def warm(self):
-        if not self.s.llm_model:
+        if not self.s.llm_model or self._warming.is_set():
             return
+        self._warming.set()
+
         def run():
             try:
                 self.ensure_server()
+                if not self.is_loaded():
+                    self.loading = True
                 self.client.post(self.host + "/api/generate",
-                                 json={"model": self.s.llm_model, "keep_alive": self.keep_alive()}, timeout=300)
+                                 json={"model": self.s.llm_model, "keep_alive": self.keep_alive(),
+                                       "options": {"num_ctx": NUM_CTX}}, timeout=300)
                 self.loaded = True
             except Exception as e:
                 log.warning("warm failed: %s", e)
+            finally:
+                self.loading = False
+                self._warming.clear()
         threading.Thread(target=run, daemon=True, name="llm-warm").start()
+
+    def ensure_loaded(self, on_loading=None, timeout=300):
+        if not self._warming.is_set() and self.is_loaded():
+            return
+        if on_loading:
+            on_loading()
+        self.warm()
+        t0 = time.time()
+        while self._warming.is_set() and time.time() - t0 < timeout:
+            time.sleep(0.1)
 
     def unload(self):
         if not self.s.llm_model:
@@ -171,12 +193,12 @@ class Llm:
         except Exception:
             return False
 
-    def chat(self, messages, schema=None, on_say=None, temperature=0.3, num_ctx=8192, cancel=None) -> dict:
+    def chat(self, messages, schema=None, on_say=None, temperature=0.3, num_ctx=None, cancel=None) -> dict:
         self.ensure_server()
         body = {
             "model": self.s.llm_model, "messages": messages, "stream": True, "think": False,
             "keep_alive": self.keep_alive(),
-            "options": {"temperature": temperature, "num_ctx": num_ctx, "top_p": 0.9},
+            "options": {"temperature": temperature, "num_ctx": num_ctx or NUM_CTX, "top_p": 0.9},
         }
         if schema:
             body["format"] = schema

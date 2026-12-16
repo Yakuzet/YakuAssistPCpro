@@ -221,6 +221,9 @@ class Listener:
                     text = hit.rest
                 log.info("utterance: %r", text)
                 if text:
+                    with self.lock:
+                        self.busy = True
+                        self.deadline = None
                     self.on_utterance(text)
                 else:
                     if self.mode == "listen":

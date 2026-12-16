@@ -106,6 +106,7 @@ class DesktopWidget(QWidget):
         self.fade_timer.setSingleShot(True)
         self.fade_timer.timeout.connect(self._idle_text)
         self.pin = None
+        self.companions = []
         self.set_state("loading")
         self.place()
 
@@ -120,6 +121,9 @@ class DesktopWidget(QWidget):
 
     def pinned_hwnds(self):
         out = [int(self.winId())]
+        for w in self.companions:
+            if w.isVisible():
+                out.append(int(w.winId()))
         return out
 
     def place(self):
@@ -182,7 +186,7 @@ class DesktopWidget(QWidget):
         self.orb.set_state(state)
         txt = theme.STATE_TEXT.get(state, "")
         self.status.setText(txt.format(wake=self.s.wake_phrase.title()))
-        color = {"error": theme.ERR, "muted": theme.MUTED, "sleep": theme.MUTED, "thinking": theme.ACCENT2, "loading": theme.WARN}.get(state, theme.ACCENT)
+        color = {"error": theme.ERR, "muted": theme.MUTED, "sleep": theme.MUTED, "thinking": theme.ACCENT2, "loading": theme.WARN, "model": theme.WARN}.get(state, theme.ACCENT)
         self.status.setStyleSheet(f"color: {color}; letter-spacing: 0.3px;")
         self.update()
 
@@ -223,11 +227,13 @@ class DesktopWidget(QWidget):
             if winput.is_fullscreen(fg):
                 return
             self.raised_for_talk = True
-            desktop.to_top(hwnd, topmost=True)
+            for h in self.pinned_hwnds():
+                desktop.to_top(h, topmost=True)
         else:
             if not self.raised_for_talk:
                 return
             self.raised_for_talk = False
-            desktop.clear_topmost(hwnd)
+            for h in self.pinned_hwnds():
+                desktop.clear_topmost(h)
             if self.pin:
                 self.pin.update()

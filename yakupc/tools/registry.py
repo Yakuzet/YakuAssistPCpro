@@ -48,7 +48,7 @@ audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıc
 discord {op, channel?, server?}: op = join (ses kanalına gir; channel kanal adı, server kullanıcı sunucu söylediyse), leave (ses kanalından çık), mute (mikrofon aç/kapat), deafen (sağırlaştır aç/kapat).
 music {op, name?, shuffle?}: YouTube Music. op = playlist (name = kullanıcının playlist adı; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
-window {op}: close, minimize, maximize, switch, show_desktop (öndeki pencere için).
+window {op, app?}: close, minimize, maximize, restore (küçültülmüşü geri aç), focus (öne getir), show_desktop. app = kullanıcı bir uygulama/pencere adı söylediyse ("Edge penceresini küçült" → app "Edge"); söylemediyse boş bırak, öndeki pencere kullanılır.
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
 power {op, confirmed?}: lock, sleep, shutdown, restart, cancel. shutdown/restart için önce sor, kullanıcı onaylayınca confirmed=true.
 type_text {text}: öndeki pencereye yazı yaz.
@@ -301,11 +301,13 @@ class Tools:
         system.media(op)
         return ok(f"medya: {op}")
 
-    def t_window(self, op, **_):
+    def t_window(self, op, app=None, **_):
         if op == "show_desktop":
             system.show_desktop()
             return ok("masaüstü gösterildi")
-        title = system.window_op(op)
+        title = system.window_op(op, app or None)
+        if title is None:
+            return fail(f"'{app}' adlı açık bir pencere bulamadım")
         return ok(f"{op}: {title}")
 
     def t_close_app(self, name, **_):

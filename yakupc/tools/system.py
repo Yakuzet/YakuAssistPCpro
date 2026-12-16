@@ -2,6 +2,7 @@ import ctypes
 import datetime
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import winreg
 
 import psutil
 
-from ..textmatch import name_score
+from ..textmatch import name_score, norm
 from . import winput
 
 NO_WINDOW = 0x08000000
@@ -170,14 +171,62 @@ def close_app(name: str) -> list:
     return closed
 
 
-def window_op(op: str):
-    h = winput.foreground()
-    if op == "close":
-        ctypes.windll.user32.PostMessageW(h, WM_CLOSE, 0, 0)
-    elif op == "minimize":
-        ctypes.windll.user32.ShowWindow(h, 6)
-    elif op == "maximize":
-        ctypes.windll.user32.ShowWindow(h, 3)
-    elif op == "switch":
-        winput.press("alt+tab")
-    return winput.window_title(h)
+WINDOW_ALIASES = {"edge": "msedge", "krom": "chrome", "gezgin": "explorer", "dosya gezgini": "explorer",
+                  "klasor": "explorer", "dosyalar": "explorer"}
+
+
+def find_windows(app: str) -> list:
+    q = norm(app.split("|")[0])
+    q = WINDOW_ALIASES.get(q, q)
+    own = os.getpid()
+    out = []
+    for h in winput.top_windows():
+        try:
+            pid = winput.window_pid(h)
+            if pid == own:
+                continue
+            stem = norm(os.path.splitext(psutil.Process(pid).name())[0])
+        except Exception:
+            continue
+        title = winput.window_title(h)
+        if not title or winput.window_class(h) in ("Progman", "WorkerW", "Shell_TrayWnd", "CEF-OSC-WIDGET"):
+            continue
+        t = norm(title)
+        score = max(name_score(q, stem), name_score(q, title) * 0.9)
+        if len(q) >= 3 and (q in stem or re.search(rf"\b{re.escape(q)}\b", t)):
+            score = max(score, 0.95)
+        if score >= 0.8:
+            out.append((h, title))
+    return out
+
+
+def window_op(op: str, app: str = None):
+    if app:
+        wins = find_windows(app)
+        if not wins:
+            return None
+        targets = wins if op == "minimize" else wins[:1]
+    else:
+        h = winput.foreground()
+        targets = [(h, winput.window_title(h))]
+    u = ctypes.windll.user32
+    for h, _ in targets:
+        if op == "close":
+            u.PostMessageW(h, WM_CLOSE, 0, 0)
+        elif op == "minimize":
+            u.ShowWindow(h, 6)
+        elif op == "maximize":
+            u.ShowWindow(h, 3)
+            winput.focus(h)
+        elif op in ("restore", "focus"):
+            if u.IsIconic(h):
+                u.ShowWindow(h, 9)
+            winput.focus(h)
+        elif op == "switch":
+            if app:
+                if u.IsIconic(h):
+                    u.ShowWindow(h, 9)
+                winput.focus(h)
+            else:
+                winput.press("alt+tab")
+    return ", ".join(t for _, t in targets)

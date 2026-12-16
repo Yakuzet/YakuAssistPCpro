@@ -25,6 +25,7 @@ STATE_COLORS = {
     "error": (QColor(248, 113, 113), QColor(150, 40, 60)),
     "muted": (QColor(90, 95, 110), QColor(50, 55, 66)),
     "loading": (QColor(251, 191, 36), QColor(155, 123, 255)),
+    "model": (QColor(251, 191, 36), QColor(155, 123, 255)),
 }
 
 STATE_TEXT = {
@@ -34,6 +35,7 @@ STATE_TEXT = {
     "hearing": "Duyuyorum…",
     "transcribing": "Anlıyorum…",
     "thinking": "Düşünüyorum…",
+    "model": "Model yükleniyor…",
     "speaking": "Konuşuyorum",
     "error": "Mikrofon sorunu",
     "muted": "Mikrofon kapalı",

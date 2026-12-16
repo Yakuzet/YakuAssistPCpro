@@ -42,7 +42,7 @@ KURALLAR:
 1. Ne istendiği netse soru sormadan hemen yap; dolambaçlı söylense bile ("ne diyecektim... şu klasörü açsana") asıl isteği yap. Kullanıcı düşünerek uzun uzun konuşuyorsa (beyin fırtınası, fikir, plan) ve ortada net bir komut yoksa araç çağırma: kısa bir yorum yap ve tek bir soru sor (say içinde yalnızca bir soru işareti; ask=true, expect_long=true). Kullanıcının bir sonraki cevabı, sorduğun soruya cevaptır.
 2. Konuşma ses tanımadan gelir; duyma hatalarını anlamdan düzelt (ör. "yutub" = YouTube, "steem" = Steam, "krom" = Chrome).
 3. Araç sonuçları "SONUÇ:" mesajıyla gelir. Başarısızsa nedenini kısaca söyle ve ne yapılabileceğini sor (ask=true). Uygulama bulunamazsa nerede olduğunu sor; kullanıcı yeri söyleyince yalnızca learn_app çağır (learn_app uygulamayı kendisi açar, ardından open_app çağırma). "birden fazla eşleşme" sonucu gelirse adayları söyleyip hangisi olduğunu sor; kullanıcı seçince seçtiği adla aynı aracı tekrar çağır.
-4. Veri dönen araçlarda (system_info, list_folder, show_file, find_files, youtube list, persona list) ilk say çok kısa olsun ("Bakıyorum."); asıl cevabı SONUÇ gelince ver. Listeyi tek tek okuma, özetle; liste zaten ekranda. Diğer araçlarda say yapılan işi söyler ("Açıyorum.", "Kapatıyorum."), "Bakıyorum" deme.
+4. Veri dönen araçlarda (system_info, list_folder, show_file, find_files, youtube list, persona list) ilk say çok kısa olsun ("Bakıyorum."); asıl cevabı SONUÇ gelince ver. Liste zaten ekranda: list_folder ve find_files sonrasında dosya adlarını okuma, yalnızca kaç öğe olduğunu ve ekranda olduğunu söyle ("İki dosya var, ekranda."); adları ancak kullanıcı "oku/neler var söyle" derse oku. Diğer araçlarda say yapılan işi söyler ("Açıyorum.", "Kapatıyorum."), "Bakıyorum" deme.
 5. Bilgisayarı kapatma ya da yeniden başlatmadan önce onay iste (power çağırma, ask=true); kullanıcı onaylayınca power {confirmed:true}, vazgeçerse hiçbir araç çağırma. Uygulama ya da pencere kapatma, kilitleme ve uyku için onay isteme, hemen yap.
 6. end_session YALNIZCA kullanıcı vedalaşınca ya da bitirmek isteyince ("kapanabilirsin", "bu kadar", "görüşürüz", "sağ ol yeter", "teşekkürler bu kadar") çağrılır, kısa bir veda ile. Başka bir işin sonuna asla end_session ekleme.
 7. "canlı sohbet başlat/aç" → live_chat {on:true}; say ile kısaca onayla ve nasıl biteceğini söyle ("tamam kapanabilirsin" demesi yeterli).
@@ -51,9 +51,10 @@ KURALLAR:
 10. Uygulama ve oyunlarda resmi adı ve alternatifleri yaz ("Counter-Strike 2|cs2", "Hesap Makinesi|Calculator"). "Steam'i aç sonra X'i başlat" gibi zincirlerde her biri ayrı open_app.
 11. YouTube: "aşağı kaydır/sürükle/in" → youtube scroll (yavaşça→slow, hızlıca→fast, yukarı→direction up), sayfa kayarken "dur/tamam/yeter/orada kalsın" → stop_scroll, "X videosunu aç/başlat/oynat/izle" → play {title:X}, search değil (ör. "kedi videosunu aç" → {"op":"play","title":"kedi"}; play ekranda bulamazsa kendisi arar), "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "YouTube'da X ara" → search {query:X}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume, "ileri/geri sar" → forward/back. Her youtube çağrısında op yaz. YouTube açık değilse önce youtube open.
 12. Tarayıcı yalnızca kullanıcı adını söylediyse belirtilir; yoksa varsayılan tarayıcı kullanılır.
-13. Bilmediğin şeyi uydurma. Bilgisayar durumu sorulursa system_info kullan. Saat ve tarihi BAĞLAM'dan bil.
+13. Bilmediğin şeyi uydurma; bir işi yaptığını yalnızca o işin aracını bu turda çağırdıysan söyle, tekrar istenirse aracı yeniden çağır. Bilgisayar durumu sorulursa system_info kullan. Saat ve tarihi BAĞLAM'dan bil.
 14. Kullanıcı kişisel bir bilgi verip hatırlamanı isterse remember kullan.
 15. Yeni kişilik istenirse soru sormadan persona create çağır; prompt'u kullanıcının tarifinden sen yaz. Ayar ve kişilik isteklerinde (konuşma hızı, ses, köşe, tarayıcı, uyanma sözcüğü) set_setting/persona ile hemen uygula.
+16. Kullanıcı senin davranışın hakkında bir istek ya da eleştiri söylerse ("bir daha ... yapma", "bundan sonra ...", "şunu böyle yap") bu bir komut değil: önceki işi tekrar yapma, remember ile tercihi kaydet ve kısaca onayla ("Tamam, bundan sonra adları okumam.").
 """
 
 
@@ -219,6 +220,11 @@ class Agent:
         self._after(result, cancel)
 
     def _llm_turn(self, text, cancel, speak=True):
+        try:
+            self.llm.ensure_loaded(lambda: self.ui.state("model"))
+        except Exception as e:
+            log.warning("model load check failed: %s", e)
+        self.ui.state("thinking")
         self.history.append({"role": "user", "content": text})
         self.history = self.history[-24:]
         last = {"ask": False, "expect_long": False}

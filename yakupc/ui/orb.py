@@ -57,7 +57,7 @@ class Orb(QWidget):
             breath = 0.5 + 0.5 * math.sin(t * 1.4)
             r = base * (0.80 + 0.03 * breath)
             glow_a = 50 + 40 * breath
-        elif st == "thinking" or st == "transcribing" or st == "loading":
+        elif st in ("thinking", "transcribing", "loading", "model"):
             r = base * (0.84 + 0.02 * math.sin(t * 6))
             glow_a = 120
         else:
@@ -99,7 +99,7 @@ class Orb(QWidget):
         p.setBrush(hl)
         p.drawEllipse(QPointF(cx - r * 0.25, cy - r * 0.35), r * 0.55, r * 0.42)
 
-        if st in ("thinking", "transcribing", "loading"):
+        if st in ("thinking", "transcribing", "loading", "model"):
             con = QConicalGradient(QPointF(cx, cy), -t * 240)
             a1 = QColor(self.c1)
             a1.setAlpha(255)

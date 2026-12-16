@@ -117,6 +117,8 @@ class App(QObject):
 
         self.widget = DesktopWidget(self.settings)
         self.panel = ChatPanel(self.settings)
+        self.widget.companions.append(self.panel)
+        self.panel.keep_on_top = lambda: self.widget.raised_for_talk
         self.tour = Tour(self)
         self._wire()
         self._tray()
@@ -247,6 +249,8 @@ class App(QObject):
             return
         if st == "timeout":
             self.listen_mode = "sleep"
+            if self.agent.busy():
+                return
             threading.Thread(target=self.agent.on_listen_timeout, daemon=True).start()
             if not self.agent.live:
                 self._raise(False)

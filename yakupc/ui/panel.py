@@ -39,6 +39,7 @@ class ChatPanel(QWidget):
 
     def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool)
+        self.keep_on_top = lambda: False
         self.s = settings
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -195,7 +196,8 @@ class ChatPanel(QWidget):
         self.show()
         hwnd = int(self.winId())
         desktop.to_top(hwnd, topmost=True)
-        desktop.clear_topmost(hwnd)
+        if not self.keep_on_top():
+            desktop.clear_topmost(hwnd)
         if activate:
             self.activateWindow()
             self.input.setFocus()
