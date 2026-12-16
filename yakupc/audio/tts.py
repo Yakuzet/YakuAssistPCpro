@@ -7,6 +7,8 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from . import devices
+
 from ..downloads import ensure_voice, voice_path
 
 log = logging.getLogger("yakupc.tts")
@@ -119,6 +121,7 @@ class Speaker:
         pad = np.zeros(int(sr * 0.08), dtype=np.float32)
         audio = np.concatenate([audio, pad])
         block = int(sr * 0.04)
+        devices.ensure_current()
         try:
             with sd.OutputStream(samplerate=sr, channels=1, dtype="float32") as out:
                 for i in range(0, len(audio), block):
@@ -149,6 +152,7 @@ def chime(kind="wake", volume=0.25):
         parts.append((np.sin(2 * np.pi * f * t) * 0.6 + np.sin(4 * np.pi * f * t) * 0.15) * env)
     audio = (np.concatenate(parts) * volume).astype(np.float32)
     try:
+        devices.ensure_current()
         sd.play(audio, sr)
     except Exception:
         pass

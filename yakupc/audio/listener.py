@@ -7,6 +7,8 @@ import time
 import numpy as np
 import sounddevice as sd
 
+from . import devices
+
 from . import wake as wakemod
 from .vad import StreamingVad
 
@@ -45,7 +47,7 @@ class Listener:
         self.running = True
         self.thread = threading.Thread(target=self._loop, name="listener", daemon=True)
         self.thread.start()
-        self._open_stream()
+        self._open_and_register()
 
     def _device(self):
         name = self.s.mic_device
@@ -67,6 +69,10 @@ class Listener:
             log.error("mic open failed: %s", e)
             self.on_state("error")
 
+    def _open_and_register(self):
+        devices.register_input(self)
+        self._open_stream()
+
     def restart_stream(self):
         try:
             if self.stream:
@@ -77,6 +83,7 @@ class Listener:
 
     def stop(self):
         self.running = False
+        devices.unregister_input(self)
         try:
             if self.stream:
                 self.stream.close()
