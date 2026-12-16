@@ -355,7 +355,13 @@ class Tools:
                 return fail("Steam'de kayıtlı hesap yok")
             cur = next((a["persona"] for a in accs if a["current"]), None)
             return ok("Steam hesapları", {"accounts": [a["persona"] for a in accs], "current": cur}, report=True)
-        return self._store_result(gamestores.steam_switch(str(name), bool(confirmed)))
+        pending = getattr(self, "_steam_pending", None)
+        allowed = bool(confirmed) and pending is not None and time.time() - pending < 120
+        self._steam_pending = None
+        r = gamestores.steam_switch(str(name), allowed)
+        if r.get("need_confirm"):
+            self._steam_pending = time.time()
+        return self._store_result(r)
 
     def t_discord(self, op, channel=None, server=None, **_):
         if op == "join":
