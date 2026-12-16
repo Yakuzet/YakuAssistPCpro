@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..textmatch import name_score, norm
 from . import apps as appsmod
-from . import files, system, web, winput
+from . import audio_out, files, system, web, winput
 
 log = logging.getLogger("yakupc.tools")
 
@@ -42,6 +42,7 @@ browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, spe
 windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
 volume {op, value?}: op = set (value 0-100), up, down (value = kaç puan, varsayılan 10), mute, unmute.
+audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıcının kelimesi aynen: "kulaklık", "hoparlör", "laptop", "harici", "monitör" ya da "JBL" gibi bir ad. Cihazı araç seçer; sen seçme, önce sorma. Araç seçenek dönerse onları sayıp hangisi diye sor, cevaptaki adla tekrar çağır. Hangi çıkışlar var sorusunda target="liste", şu an hangisi sorusunda target="şu an".
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op}: close, minimize, maximize, switch, show_desktop (öndeki pencere için).
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
@@ -306,6 +307,22 @@ class Tools:
     def t_close_app(self, name, **_):
         closed = system.close_app(name.split("|")[0])
         return ok(f"kapatıldı: {', '.join(closed)}") if closed else fail("açık penceresi bulunamadı")
+
+    def t_audio_output(self, target=None, op=None, **_):
+        t = norm(str(target or ""))
+        if op == "list" or t in ("liste", "list", "hepsi", "cikislar"):
+            outs = [o.as_dict() for o in audio_out.outputs() if o.kind != "virtual"]
+            return ok("ses çıkışları", {"outputs": outs}, report=True)
+        if op == "current" or t in ("su an", "suan", "simdiki", "current", "hangisi"):
+            o = audio_out.current()
+            return ok(f"şu an ses {o.spoken} üzerinden çıkıyor" if o else "varsayılan çıkış bulunamadı", report=True)
+        if not target:
+            return fail("hangi çıkış olduğunu sor")
+        r = audio_out.switch(str(target))
+        data = {k: r[k] for k in ("options", "device") if k in r}
+        if r["ok"]:
+            return ok(r["msg"], data or None)
+        return fail(r["msg"], data or None, need_choice=bool(r.get("ask")))
 
     def t_power(self, op, confirmed=False, **_):
         if op in ("shutdown", "restart") and not confirmed:
