@@ -63,6 +63,8 @@ FAST_YT = {
     "tam ekran": "fullscreen", "tam ekran yap": "fullscreen", "tam ekrana al": "fullscreen", "tam ekran ac": "fullscreen",
     "tam ekrandan cik": "exit_fullscreen", "kucult": "exit_fullscreen",
     "sinema modu": "theater", "sinema moduna al": "theater", "sinema modu ac": "theater", "sinema moduna gec": "theater",
+    "sinema modundan cik": "exit_theater", "sinema modunu kapat": "exit_theater", "normal gorunum": "exit_theater",
+    "normal gorunume gec": "exit_theater", "normal gorunume al": "exit_theater",
     "videoyu durdur": "pause", "duraklat": "pause", "videoyu duraklat": "pause",
     "devam et": "resume", "devam": "resume", "oynat": "resume", "videoyu oynat": "resume",
     "sessize al": "mute", "sonraki video": "next", "sonraki videoya gec": "next", "altyazi ac": "captions", "altyaziyi ac": "captions",
@@ -173,8 +175,8 @@ class Agent:
         if n in FAST_YT:
             try:
                 if self.youtube.window():
-                    self.youtube.key(FAST_YT[n])
-                    return {"say": ""}
+                    note = self.youtube.key(FAST_YT[n])
+                    return {"say": (note[0].upper() + note[1:] + ".") if note else ""}
             except Exception:
                 return None
         return None

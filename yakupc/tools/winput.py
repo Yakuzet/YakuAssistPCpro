@@ -3,6 +3,7 @@ import time
 from ctypes import wintypes
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 INPUT_MOUSE, INPUT_KEYBOARD = 0, 1
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x1, 0x2, 0x4
@@ -145,11 +146,24 @@ def window_pid(hwnd) -> int:
 def focus(hwnd) -> bool:
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
-    ok = bool(user32.SetForegroundWindow(hwnd))
+    if user32.GetForegroundWindow() == hwnd:
+        return True
+    fg = user32.GetForegroundWindow()
+    me = kernel32.GetCurrentThreadId()
+    other = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+    attached = bool(other and other != me and user32.AttachThreadInput(other, me, True))
+    try:
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(other, me, False)
+    if user32.GetForegroundWindow() != hwnd:
+        user32.keybd_event(0x87, 0, 0, 0)
+        user32.keybd_event(0x87, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
     time.sleep(0.12)
-    return ok or user32.GetForegroundWindow() == hwnd
+    return user32.GetForegroundWindow() == hwnd
 
 
 def top_windows():

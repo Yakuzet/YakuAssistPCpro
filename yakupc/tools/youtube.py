@@ -9,13 +9,20 @@ from . import web, winput
 log = logging.getLogger("yakupc.youtube")
 
 KEYS = {
-    "fullscreen": "f", "exit_fullscreen": "esc", "theater": "t", "pause": "k", "resume": "k", "toggle": "k",
+    "fullscreen": "f", "exit_fullscreen": "esc", "theater": "t", "exit_theater": "t", "pause": "k", "resume": "k", "toggle": "k",
     "mute": "m", "unmute": "m", "next": "shift+n", "previous": "shift+p", "forward": "l", "back": "j",
     "captions": "c", "faster": "shift+.", "slower": "shift+,", "miniplayer": "i",
 }
 NOISE = re.compile(r"\b(\d+[\.,]?\d*\s*(b|bin|mn|milyon|k|m)?\s*(görüntüleme|izlenme|views?)|\d+\s*(saniye|dakika|saat|gün|hafta|ay|yıl)\s*önce|\d+\s*(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s*ago)\b", re.I)
 
+DURATION = re.compile(r"(\s*,?\s*\d+\s*(hours?|minutes?|seconds?|saat|dakika|saniye))+\s*$", re.I)
+
 _uia_lock = threading.Lock()
+
+
+def _is_yt(title):
+    t = title.lower()
+    return "youtube" in t and "youtube music" not in t
 
 
 class YouTube:
@@ -30,10 +37,10 @@ class YouTube:
         wins = web.browser_windows(key)
         if self.hwnd and any(h == self.hwnd for h, _, _ in wins):
             for h, _, title in wins:
-                if h == self.hwnd and "youtube" in title.lower():
+                if h == self.hwnd and _is_yt(title):
                     return h
         for h, _, title in wins:
-            if "youtube" in title.lower():
+            if _is_yt(title):
                 self.hwnd = h
                 return h
         return None
@@ -53,7 +60,7 @@ class YouTube:
             used = "mevcut pencere"
         else:
             used = web.open_url(url, key, new_window=False)
-            w = web.wait_window(lambda w: "youtube" in w[2].lower(), timeout=15)
+            w = web.wait_window(lambda w: _is_yt(w[2]), timeout=15)
             if w:
                 self.hwnd = w[0]
                 winput.focus(w[0])
@@ -77,9 +84,60 @@ class YouTube:
     def key(self, op):
         h = self.require()
         self.scroller.stop()
+        already = self._already(h, op)
+        if already:
+            return already
         self._ensure_page_focus(h)
-        combo = KEYS[op]
-        winput.press(combo)
+        winput.press(KEYS[op])
+        return None
+
+    def _already(self, h, op):
+        if op == "fullscreen" and winput.is_fullscreen(h):
+            return "zaten tam ekran"
+        if op == "exit_fullscreen" and not winput.is_fullscreen(h):
+            return "zaten tam ekran değil"
+        if op in ("pause", "resume", "theater", "exit_theater"):
+            st = self.player_state(h)
+            if op == "pause" and st.get("playing") is False:
+                return "zaten duraklatılmış"
+            if op == "resume" and st.get("playing") is True:
+                return "zaten oynatılıyor"
+            if op == "theater" and st.get("theater") is True:
+                return "zaten sinema modunda"
+            if op == "exit_theater" and st.get("theater") is False:
+                return "zaten normal görünümde"
+        return None
+
+    def player_state(self, h):
+        import uiautomation as auto
+        st = {}
+        seek = None
+        try:
+            with _uia_lock:
+                root = auto.ControlFromHandle(h)
+                t0 = time.time()
+                for c, depth in auto.WalkControl(root, includeTop=False, maxDepth=40):
+                    if time.time() - t0 > 3:
+                        break
+                    t = c.ControlTypeName
+                    if t == "ButtonControl":
+                        n = (c.Name or "").strip()
+                        if n.endswith("(k)"):
+                            st["playing"] = not re.match(r"(play|oynat)", n, re.I)
+                    elif t == "SliderControl" and seek is None:
+                        n = (c.Name or "").lower()
+                        if "seek" in n or "arama" in n or "ilerleme" in n:
+                            seek = c.BoundingRectangle
+            if seek is not None and not winput.is_fullscreen(h):
+                import win32gui
+                wl, wt, wr, wb = win32gui.GetWindowRect(h)
+                mid = (wl + wr) / 2
+                tops = [r.top for _, _, r in self._videos(h, visible_only=False) if r.left > mid and r.height() > 20]
+                if tops:
+                    st["theater"] = min(tops) > seek.bottom
+        except Exception as e:
+            log.debug("player state failed: %s", e)
+        return st
 
     def scroll(self, direction="down", speed="normal", continuous=True):
         h = self.window() or self._any_browser()
@@ -100,6 +158,22 @@ class YouTube:
     def _any_browser(self):
         w = web.browser_windows()
         return w[0][0] if w else None
+
+    def _videos(self, h, visible_only=True):
+        try:
+            import win32gui
+            wl, wt, wr, wb = win32gui.GetWindowRect(h)
+        except Exception:
+            wl = wt = wr = wb = None
+        out = []
+        for name, c, r in self._links(h, max_items=400, deadline=5.0):
+            href = _href(c)
+            if "/watch" not in href and "/shorts/" not in href:
+                continue
+            if visible_only and wl is not None and not (r.top >= wt + 60 and r.bottom <= wb and r.left >= wl and r.right <= wr):
+                continue
+            out.append((name, c, r))
+        return out
 
     def _links(self, h, max_items=120, deadline=4.0):
         import uiautomation as auto
@@ -132,12 +206,13 @@ class YouTube:
     @staticmethod
     def _clean(name):
         n = NOISE.sub(" ", name)
+        n = DURATION.sub("", n)
         return re.sub(r"\s+", " ", n).strip()
 
     def visible_titles(self, limit=12):
         h = self.require()
         seen, titles = set(), []
-        for name, c, r in self._links(h):
+        for name, c, r in self._videos(h):
             t = self._clean(name)
             k = norm(t)
             if len(k) < 8 or k in seen or k.startswith(("youtube", "ana sayfa", "home", "shorts", "abonelik")):
@@ -160,28 +235,40 @@ class YouTube:
         if not best:
             raise RuntimeError(f"\"{title}\" adlı videoyu sayfada bulamadım")
         sc, name, ctrl, rect = best
-        winput.focus(h)
-        cx, cy = rect.xcenter(), rect.ycenter()
-        old = winput.cursor()
-        winput.click(cx, cy)
-        time.sleep(0.05)
-        winput.move(*old)
+        if not self._invoke(ctrl):
+            winput.focus(h)
+            old = winput.cursor()
+            winput.click(rect.xcenter(), rect.ycenter())
+            time.sleep(0.05)
+            winput.move(*old)
         return self._clean(name)
+
+    @staticmethod
+    def _invoke(ctrl):
+        with _uia_lock:
+            try:
+                ctrl.GetLegacyIAccessiblePattern().DoDefaultAction()
+                return True
+            except Exception:
+                pass
+            try:
+                ctrl.GetInvokePattern().Invoke()
+                return True
+            except Exception:
+                return False
 
     def _match(self, h, title, relaxed=False):
         q = norm(title)
-        best = None
         ordinal = _ordinal(q)
-        links = self._links(h)
         if ordinal is not None:
-            titles = []
-            for name, c, r in links:
-                if "/watch" in _href(c) or (len(self._clean(name)) > 12 and not relaxed):
-                    titles.append((name, c, r))
-            if 0 <= ordinal < len(titles):
-                n, c, r = titles[ordinal]
+            vis = _dedupe(self._videos(h, visible_only=True), self._clean)
+            vis.sort(key=lambda x: (round(x[2].top / 40), x[2].left))
+            if 0 <= ordinal < len(vis):
+                n, c, r = vis[ordinal]
                 return (1.0, n, c, r)
-        for name, c, r in links:
+            return None
+        best = None
+        for name, c, r in _dedupe(self._videos(h, visible_only=False), self._clean):
             clean = norm(self._clean(name))
             if not clean:
                 continue
@@ -191,16 +278,24 @@ class YouTube:
             words = [w for w in q.split() if len(w) > 2]
             if words:
                 hit = sum(1 for w in words if w in clean) / len(words)
-                sc = max(sc, 0.5 + 0.45 * hit if hit >= 0.6 else sc)
+                if hit >= 0.6:
+                    sc = max(sc, 0.5 + 0.45 * hit)
             if best is None or sc > best[0]:
                 best = (sc, name, c, r)
         if best and best[0] >= (0.55 if relaxed else 0.66):
             return best
-        if relaxed:
-            for name, c, r in links:
-                if "/watch" in _href(c):
-                    return (0.5, name, c, r)
         return None
+
+
+def _dedupe(items, clean):
+    seen, out = set(), []
+    for name, c, r in items:
+        k = norm(clean(name))
+        if len(k) < 4 or k in seen:
+            continue
+        seen.add(k)
+        out.append((name, c, r))
+    return out
 
 
 def _href(c):

@@ -37,7 +37,7 @@ show_file {path}: metin dosyasının içeriğini ekranda göster.
 find_files {query}: dosya/klasör adına göre ara.
 open_url {url, browser?}: siteyi aç. browser yalnızca kullanıcı belirtirse (firefox, chrome, edge, brave, opera).
 web_search {query, browser?}: Google'da ara.
-youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater, pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
+youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater (sinema modu), exit_theater (normal görünüm), pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
 browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, speed), stop_scroll, top, bottom.
 windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
@@ -244,8 +244,8 @@ class Tools:
             return ok("durduruldu")
         from .youtube import KEYS
         if op in KEYS:
-            yt.key(op)
-            return ok(f"{op} yapıldı")
+            note = yt.key(op)
+            return ok(note or f"{op} yapıldı")
         return fail(f"bilinmeyen youtube işlemi: {op}")
 
     def t_browser(self, op, direction="down", speed="normal", **_):
