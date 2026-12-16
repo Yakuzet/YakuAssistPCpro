@@ -14,9 +14,17 @@ speech synthesis all run locally on your own machine; no cloud account or API ke
 - **Speech recognition** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), on the GPU (CUDA) when available
 - **Local language model** through [Ollama](https://ollama.com), picked automatically from your hardware
 - **Natural Turkish voice** with [Piper](https://github.com/OHF-Voice/piper1-gpl) (`tr_TR-dfki-medium`)
-- **Desktop tools**: launch and close apps, system volume and media keys, web and YouTube search,
-  files and folders, keyboard and window automation
-- **Small always-on-top widget** with an animated orb, a chat panel, a settings window and a first-run tour
+- **Desktop tools**: launch and close apps (learns where unknown apps live), system volume and media keys,
+  web search, Windows search, files and folders (Turkish folder names work on English Windows),
+  keyboard and window automation
+- **YouTube control** in your browser: play a video by its title, slow scroll, pause, fullscreen and theater mode
+- **YouTube Music**: open the app (or its taskbar shortcut) and play one of your playlists by name, or search and play
+- **Game stores**: install games from Steam or Epic Games by name, and switch between your remembered Steam accounts
+- **Discord**: join a voice channel by name, leave it, mute and deafen
+- **Audio output switching**: say "headphones" or "speaker" and it picks the right device, asking when there are several
+- **Live chat mode** started by voice, and personas you can write yourself or with the assistant's help
+- **Small desktop widget** pinned to the top-right corner, with an animated orb, a chat panel, a settings window,
+  a setup wizard and a first-run tour
 - **Optional start with Windows**, per user, no administrator rights
 
 ## Hardware requirements
