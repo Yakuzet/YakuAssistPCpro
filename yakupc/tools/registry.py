@@ -37,7 +37,7 @@ show_file {path}: metin dosyasının içeriğini ekranda göster.
 find_files {query}: dosya/klasör adına göre ara.
 open_url {url, browser?}: siteyi aç. browser yalnızca kullanıcı belirtirse (firefox, chrome, edge, brave, opera).
 web_search {query, browser?}: Google'da ara.
-youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"; ekranda yoksa kendisi arayıp açar), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater (sinema modu), exit_theater (normal görünüm), pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
+youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı, kanal/kişi adı ya da "ilk", "ikinci"; ekranda yoksa kendisi arayıp açar, YouTube kapalıysa da kendisi açar, öncesinde open çağırma), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater (sinema modu), exit_theater (normal görünüm), pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
 browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, speed), stop_scroll, top, bottom.
 game_install {name, store?}: oyun indir/kur. store = steam ya da epic, kullanıcı söylemediyse boş bırak (Epic kütüphanesinde varsa Epic, yoksa Steam). Birden fazla oyun dönerse seçenekleri sayıp hangisi diye sor.
 steam_account {name?, confirmed?}: Steam hesabını değiştir (Steam kapanıp o hesapla açılır). name = kullanıcının söylediği hesap/takma ad; boşsa hesapları sayar ("hesabımı değiştir" gibi ad yoksa önce boş çağırıp hesapları say ve sor). confirmed'i ilk çağrıda asla gönderme; yalnızca araç açık oyun var deyip kullanıcı evet derse confirmed=true.
@@ -231,7 +231,7 @@ class Tools:
             used = yt.open(query or title or "", browser)
             return ok(f"YouTube'da '{query or title}' arandı")
         if op == "play":
-            name = yt.play(title or query or "ilk")
+            name = yt.play(title or query or "ilk", browser)
             return ok(f"'{name}' başlatıldı")
         if op == "list":
             titles = yt.visible_titles()
@@ -369,7 +369,11 @@ class Tools:
         pend = getattr(self, "_pending_confirm", {})
         self._pending_confirm = pend
         p = pend.pop(key, None)
-        return bool(confirmed) and p is not None and time.time() - p[0] < 120 and getattr(self, "turn", 0) > p[1]
+        turn = getattr(self, "turn", 0)
+        asked = getattr(self, "asked", None)
+        tool_asked = p is not None and time.time() - p[0] < 120 and turn > p[1]
+        model_asked = asked is not None and time.time() - asked[0] < 120 and asked[1] == turn - 1
+        return bool(confirmed) and (tool_asked or model_asked)
 
     def _ask_confirm(self, key):
         pend = getattr(self, "_pending_confirm", {})

@@ -144,6 +144,8 @@ class StubTools:
             name = norm(str(args.get("name", "")))
             if any(u in name for u in self.unknown):
                 return {"ok": False, "msg": "uygulama bulunamadı; kullanıcıya nerede olduğunu sor", "data": {"benzer": [], "windows_search_best": None}}
+            if "youtube" in name:
+                yt.open_ = True
             return {"ok": True, "msg": f"{str(args.get('name', '')).split('|')[0]} açıldı"}
         if tool == "learn_app":
             return {"ok": True, "msg": "exe bulundu, açıldı ve hatırlandı"}
@@ -158,6 +160,9 @@ class StubTools:
             if op in ("open", "search"):
                 yt.open_ = True
                 return {"ok": True, "msg": "YouTube açıldı (edge)"}
+            if op == "play" and not yt.open_ and norm(str(args.get("title") or args.get("query") or "")) not in ("ilk", "ikinci", "ucuncu", "1", "2", "3"):
+                yt.open_ = True
+                return {"ok": True, "msg": f"YouTube açıldı, '{args.get('title') or args.get('query')}' başlatıldı"}
             if not yt.open_:
                 return {"ok": False, "msg": "Açık bir YouTube penceresi bulamadım. Önce YouTube'u açmamı söyleyebilirsin."}
             if op == "scroll":
@@ -181,7 +186,8 @@ class StubTools:
                 self.pending = pend
                 p = pend.pop(args["op"], None)
                 turn = getattr(self, "turn", 0)
-                if not (args.get("confirmed") and p is not None and turn > p):
+                asked = getattr(self, "asked", None)
+                if not (args.get("confirmed") and ((p is not None and turn > p) or (asked is not None and asked[1] == turn - 1))):
                     if args.get("confirmed"):
                         self.rec[-1] = (tool, {**args, "confirmed": False, "blocked": True}, "llm")
                     pend[args["op"]] = turn
@@ -303,7 +309,7 @@ CASES = [
     {"id": "win_search", "group": "web", "steps": [{"u": "windows aramasına bluetooth yaz",
                                                     "expect": [call("windows_search", query="bluetooth")]}]},
     {"id": "yt_flow", "group": "youtube", "steps": [
-        {"u": "YouTube'u aç", "any": [[call("youtube", op="open"), call("open_url", url="youtube")]]},
+        {"u": "YouTube'u aç", "any": [[call("youtube", op="open"), call("open_url", url="youtube"), call("open_app", name="youtube")]]},
         {"u": "yavaşça aşağı kaydır", "expect": [call("youtube", op="scroll", speed="slow")]},
         {"u": "dur", "expect": [call("youtube", op="stop_scroll")]},
         {"u": "Minecraft güncelleme videosunu aç", "expect": [call("youtube", op="play", title="minecraft")]},
@@ -313,6 +319,10 @@ CASES = [
                                                        "any": [[call("youtube", op="search", query="lofi"), call("youtube", op="open", query="lofi")]]}]},
     {"id": "yt_named_browser", "group": "youtube", "steps": [{"u": "chrome'da YouTube'u aç",
                                                               "any": [[call("youtube", op="open", browser="chrome"), call("open_url", url="youtube", browser="chrome")]]}]},
+    {"id": "yt_play_closed", "group": "youtube", "steps": [{"u": "YouTube'dan Enes Batur'un videosunu aç",
+        "expect": [call("youtube", op="play", title="enes batur")], "forbid": [call("youtube", op="open")]}]},
+    {"id": "yt_play_closed2", "group": "youtube", "steps": [{"u": "youtubeda kedi videosu aç",
+        "expect": [call("youtube", op="play", title="kedi")], "forbid": [call("youtube", op="open")]}]},
     {"id": "yt_second", "group": "youtube", **YT_ON, "steps": [{"u": "ikinci videoyu aç", "expect": [call("youtube", op="play", title="ikinci|2")]}]},
     {"id": "yt_list", "group": "youtube", **YT_ON, "steps": [{"u": "ekranda hangi videolar var", "expect": [call("youtube", op="list")]}]},
     {"id": "yt_theater", "group": "youtube", **YT_ON, "steps": [{"u": "sinema moduna geçer misin", "expect": [call("youtube", op="theater")]}]},
@@ -364,7 +374,7 @@ CASES = [
         {"u": "warzone olanı", "expect": [call("open_app", name="warzone")]},
     ]},
     {"id": "app_close", "group": "apps", "steps": [{"u": "Chrome'u kapat", "expect": [call("close_app", name="chrome")], "ask": False}]},
-    {"id": "yt_asr_open", "group": "youtube", "steps": [{"u": "yutubu aç", "any": [[call("youtube", op="open"), call("open_url", url="youtube")]]}]},
+    {"id": "yt_asr_open", "group": "youtube", "steps": [{"u": "yutubu aç", "any": [[call("youtube", op="open"), call("open_url", url="youtube"), call("open_app", name="youtube")]]}]},
     {"id": "yt_scroll_up", "group": "youtube", **YT_ON, "steps": [{"u": "biraz yukarı kaydır", "any": [[call("youtube", direction="up"), call("browser", op="scroll", direction="up")]]}]},
     {"id": "yt_stop_llm", "group": "youtube", "yt": True, "scrolling": True, "steps": [
         {"u": "tamam tamam orada dursun", "expect": [call("youtube", op="stop_scroll")], "forbid": ["end_session"]}]},

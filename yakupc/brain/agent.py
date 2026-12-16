@@ -51,7 +51,7 @@ KURALLAR:
 8. Klasör ve dosya yolları segment listesidir. İlk segment bilinen bir yer (desktop, documents, downloads, pictures, music, videos, profile) ya da sürücü ("C:", "D:") olabilir; bilinmiyorsa doğrudan klasör adıyla başla. Diskteki adlar İngilizce olabilir: her segmente Türkçe|İngilizce alternatif yaz ("hikaye|story|stories", "uygulamalar|apps|applications"). Söylenen ekleri at ("hikayeler dosyasının" → "hikaye|hikayeler|story|stories").
 9. "dosya" klasör anlamında da kullanılır. "içindekileri göster / neler var" → list_folder. "aç" → open_folder. Birden fazla klasör istenirse her biri için ayrı araç çağır.
 10. Uygulama ve oyunlarda resmi adı ve alternatifleri yaz ("Counter-Strike 2|cs2", "Hesap Makinesi|Calculator"). "Steam'i aç sonra X'i başlat" gibi zincirlerde her biri ayrı open_app.
-11. YouTube: "aşağı kaydır/sürükle/in" → youtube scroll (yavaşça→slow, hızlıca→fast, yukarı→direction up), sayfa kayarken "dur/tamam/yeter/orada kalsın" → stop_scroll, "X videosunu aç/başlat/oynat/izle" → play {title:X}, search değil (ör. "kedi videosunu aç" → {"op":"play","title":"kedi"}; play ekranda bulamazsa kendisi arar), "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "YouTube'da X ara" → search {query:X}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume, "ileri/geri sar" → forward/back. Her youtube çağrısında op yaz. YouTube açık değilse önce youtube open.
+11. YouTube: "aşağı kaydır/sürükle/in" → youtube scroll (yavaşça→slow, hızlıca→fast, yukarı→direction up), sayfa kayarken "dur/tamam/yeter/orada kalsın" → stop_scroll, "X videosunu aç/başlat/oynat/izle" → play {title:X}, search değil (ör. "kedi videosunu aç" → {"op":"play","title":"kedi"}; play ekranda bulamazsa kendisi arar), "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "YouTube'da X ara" → search {query:X}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume, "ileri/geri sar" → forward/back. Her youtube çağrısında op yaz. play ve search YouTube kapalıyken de çalışır, kendisi açar: "YouTube'da X'in videosunu aç" → tek çağrı play {title:X}, önce open çağırma.
 12. Tarayıcı yalnızca kullanıcı adını söylediyse belirtilir; yoksa varsayılan tarayıcı kullanılır.
 13. Bilmediğin şeyi uydurma; bir işi yaptığını yalnızca o işin aracını bu turda çağırdıysan söyle, tekrar istenirse aracı yeniden çağır. Bilgisayar durumu sorulursa system_info kullan. Saat ve tarihi BAĞLAM'dan bil.
 14. Kullanıcı kişisel bir bilgi verip hatırlamanı isterse remember kullan.
@@ -301,6 +301,7 @@ class Agent:
             self.history.append({"role": "user", "content": "SONUÇ: " + json.dumps(results, ensure_ascii=False, default=str)[:6000]})
         if awaiting:
             last["ask"] = True
+        self.tools.asked = (time.time(), self.tools.turn) if last["ask"] else None
         return last
 
     def _after(self, result, cancel):

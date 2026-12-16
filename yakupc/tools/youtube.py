@@ -224,14 +224,19 @@ class YouTube:
         self.last_list = titles
         return titles
 
-    def play(self, title):
-        h = self.require()
-        self.scroller.stop()
-        best = self._match(h, title)
-        if not best:
-            web.navigate(h, web.youtube_search_url(title))
-            time.sleep(2.5)
-            best = self._match(h, title, relaxed=True)
+    def play(self, title, browser=None):
+        h = self.window(browser)
+        if not h and _ordinal(norm(title)) is None:
+            self.open(title, browser)
+            h = self.require()
+            best = self._wait_match(h, title, 12)
+        else:
+            h = h or self.require()
+            self.scroller.stop()
+            best = self._match(h, title)
+            if not best:
+                web.navigate(h, web.youtube_search_url(title))
+                best = self._wait_match(h, title, 8)
         if not best:
             raise RuntimeError(f"\"{title}\" adlı videoyu sayfada bulamadım")
         sc, name, ctrl, rect = best
@@ -242,6 +247,20 @@ class YouTube:
             time.sleep(0.05)
             winput.move(*old)
         return self._clean(name)
+
+    def _wait_match(self, h, title, timeout):
+        time.sleep(1.5)
+        end = time.time() + timeout
+        ready = 0
+        while True:
+            best = self._match(h, title, relaxed=True)
+            if best:
+                return best
+            first = self._match(h, "ilk")
+            ready += bool(first)
+            if ready >= 2 or time.time() > end:
+                return first
+            time.sleep(0.8)
 
     @staticmethod
     def _invoke(ctrl):
