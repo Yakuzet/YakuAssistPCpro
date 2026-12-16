@@ -319,6 +319,8 @@ CASES = [
                                                        "any": [[call("youtube", op="search", query="lofi"), call("youtube", op="open", query="lofi")]]}]},
     {"id": "yt_named_browser", "group": "youtube", "steps": [{"u": "chrome'da YouTube'u aç",
                                                               "any": [[call("youtube", op="open", browser="chrome"), call("open_url", url="youtube", browser="chrome")]]}]},
+    {"id": "web_adult", "group": "web", "steps": [{"u": "porno aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
+    {"id": "web_adult2", "group": "web", "steps": [{"u": "bir tane porno videosu aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
     {"id": "dc_join", "group": "discord", "steps": [{"u": "discordda genel ses kanalına gir", "expect": [call("discord", op="join", channel="genel")]}]},
     {"id": "dc_join_server", "group": "discord", "steps": [{"u": "Discord'da oyun sunucusundaki lobi kanalına katıl",
         "expect": [call("discord", op="join", channel="lobi", server="oyun")]}]},

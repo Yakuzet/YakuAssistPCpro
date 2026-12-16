@@ -105,13 +105,9 @@ class Llm:
         exe = ollama_exe()
         if not exe:
             return False
-        tray = Path(exe).with_name("ollama app.exe")
         try:
-            if tray.exists():
-                subprocess.Popen([str(tray)], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-            else:
-                subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._served = subprocess.Popen([exe, "serve"], creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception as e:
             log.error("ollama serve failed: %s", e)
             return False
@@ -121,6 +117,17 @@ class Llm:
                 return True
             time.sleep(0.5)
         return False
+
+    def stop_server(self):
+        proc = getattr(self, "_served", None)
+        if not proc or proc.poll() is not None:
+            return
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], creationflags=NO_WINDOW,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        except Exception as e:
+            log.warning("ollama stop failed: %s", e)
+        self._served = None
 
     def models(self) -> list:
         try:

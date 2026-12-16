@@ -462,6 +462,7 @@ class App(QObject):
             if self.listener:
                 self.listener.stop()
             self.llm.unload()
+            self.llm.stop_server()
         except Exception:
             pass
         self.tray.hide()
