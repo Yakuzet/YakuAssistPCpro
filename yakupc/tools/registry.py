@@ -29,7 +29,7 @@ def fail(msg, data=None, **kw):
 
 TOOL_DOC = """
 open_app {name, args?}: uygulama veya oyun aç. name'e alternatif ekle: "Hesap Makinesi|Calculator".
-learn_app {name, path}: kullanıcı uygulamanın yerini söyleyince: path segment listesi ya da tam yol. Klasördeyse exe'yi bulur, açar ve hatırlar.
+learn_app {name, path}: kullanıcı uygulamanın yerini söyleyince: path segment listesi ya da tam yol. Klasördeyse exe'yi bulur, açar ve hatırlar; ayrıca open_app çağırma.
 forget_app {name}: öğrenilen uygulama yolunu unut.
 open_folder {path}: klasör ya da dosya aç (dosya varsayılan programla açılır).
 list_folder {path}: klasörün içindekileri ekranda listele.
@@ -37,11 +37,11 @@ show_file {path}: metin dosyasının içeriğini ekranda göster.
 find_files {query}: dosya/klasör adına göre ara.
 open_url {url, browser?}: siteyi aç. browser yalnızca kullanıcı belirtirse (firefox, chrome, edge, brave, opera).
 web_search {query, browser?}: Google'da ara.
-youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater, pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
+youtube {op, query?, title?, speed?, direction?, browser?}: op = open (query varsa arama sayfası), search, play (title: video adı ya da "ilk", "ikinci"; ekranda yoksa kendisi arayıp açar), list (ekrandaki video adlarını oku), scroll (speed slow|normal|fast, direction down|up; kullanıcı "dur" diyene kadar sürer), stop_scroll, scroll_once, fullscreen, exit_fullscreen, theater, pause, resume, next, previous, forward, back, mute, unmute, captions, faster, slower.
 browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, speed), stop_scroll, top, bottom.
 windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
-volume {op, value?}: op = set (value 0-100), up, down (value = kaç puan, varsayılan 10), mute, unmute.
+volume {op, value?}: op = set (value 0-100 arası sayı; "sonuna kadar" = 100), up, down (value = kaç puan, varsayılan 10; "biraz aç/kıs" → up/down), mute, unmute.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op}: close, minimize, maximize, switch, show_desktop (öndeki pencere için).
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
@@ -51,9 +51,9 @@ press_keys {keys}: tuş kombinasyonu bas, ör. "ctrl+s", "enter", "alt+tab".
 remember {fact}: kullanıcı hakkında kalıcı bir bilgiyi hatırla.
 forget {fact}: hatırlanan bilgiyi sil.
 live_chat {on}: canlı sohbet modunu aç/kapat.
-end_session {}: oturumu bitir ve dinlemeyi bırak.
+end_session {}: oturumu bitir ve dinlemeyi bırak; yalnızca kullanıcı vedalaşınca.
 set_setting {key, value}: ayar değiştir. Anahtarlar: wake_phrase, assistant_name, llm_keep_alive_min, follow_up_sec, tts_enabled, tts_rate (0.6-1.6), tts_volume (0-1), chime, raise_during_talk, autostart, preferred_browser, end_silence_ms, brainstorm_silence_ms, corner (top-right, top-left, bottom-right, bottom-left), widget_scale (0.7-1.5).
-persona {op, name?, prompt?}: op = list, select, create, edit, delete. create/edit için prompt kişiliği ikinci tekil şahısla anlatan birkaç cümle ("Sen ... birisin").
+persona {op, name?, prompt?}: op = list, select, create, edit, delete. Hazır kişilikler: İş arkadaşı, Resmi asistan, Neşeli dost, Kısa ve öz; bunlardan birine geçmek için select. create/edit için prompt kişiliği ikinci tekil şahısla anlatan birkaç cümle ("Sen ... birisin").
 panel {op}: show, hide (sohbet/sonuç paneli).
 open_settings {}: ayarlar penceresini aç.
 tour {}: tanıtım turunu baştan başlat.

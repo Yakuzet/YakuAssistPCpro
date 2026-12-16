@@ -105,26 +105,31 @@ def name_score(query: str, name: str) -> float:
     if qc == nc:
         return 0.99
     best = ratio(qc, nc)
-    variants = set()
+    variants = {}
     for alt in query.split("|"):
         alt = alt.strip()
         if not alt:
             continue
         words = norm(alt).split()
-        if len(words) == 1:
-            variants |= synonyms_of(words[0])
-        else:
-            variants.add("".join(words))
-            last = synonyms_of(words[-1])
-            for st in last:
-                variants.add("".join(words[:-1]) + st)
+        if not words:
+            continue
+        head = "".join(words[:-1])
+        last = words[-1]
+        own = stems(last)
+        for st in synonyms_of(last):
+            kind = "full" if st == own[0] else ("stem" if st in own else "syn")
+            v = head + st
+            if variants.get(v) != "full":
+                variants[v] = kind
     nstems = set(stems(nc)) | {nc}
-    for v in variants:
+    nstems_long = set(stems(nc, min_len=4)) | {nc}
+    for v, kind in variants.items():
         if not v:
             continue
-        if v in nstems:
+        min_prefix = 3 if kind == "full" else 4
+        if v in (nstems_long if kind == "syn" else nstems):
             best = max(best, 0.97)
-        elif len(v) >= 3 and (nc.startswith(v) or v.startswith(nc)) and min(len(v), len(nc)) >= 3:
+        elif len(v) >= min_prefix and (nc.startswith(v) or v.startswith(nc)) and min(len(v), len(nc)) >= min_prefix:
             best = max(best, 0.85 + 0.1 * min(len(v), len(nc)) / max(len(v), len(nc)))
         elif len(v) >= 4 and v in nc:
             best = max(best, 0.8)
