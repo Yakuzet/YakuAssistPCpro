@@ -16,7 +16,7 @@ from . import winput
 log = logging.getLogger("yakupc.apps")
 NO_WINDOW = 0x08000000
 
-JUNK = re.compile(r"(uninstall|unins\d*|kald[iı]r|readme|help|website|web site|manual|documentation|release notes|license|support|changelog|crash|report|updater|update$|setup|install|vc_?redist|directx|dotnet|redist|helper|benioku|yard[iı]m)", re.I)
+JUNK = re.compile(r"(uninstall|unins\d*|kald[iı]r|readme|help|website|web site|manual|documentation|release notes|license|support|changelog|crash ?report|crash ?handler|bug ?report|updater|update$|setup|install|vc_?redist|directx|dotnet|redist|helper|benioku|yard[iı]m)", re.I)
 EXE_JUNK = re.compile(r"(unins|uninstall|setup|install|update|updater|crash|report|helper|redist|vcredist|dxsetup|launcherpatcher|cef|elevate|service|notif|7z|unitycrash|ue4prereq|dotnet|vc_redist)", re.I)
 
 BUILTIN = [

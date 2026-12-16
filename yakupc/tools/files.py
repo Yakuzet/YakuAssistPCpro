@@ -8,7 +8,7 @@ import zipfile
 from ctypes import wintypes
 from pathlib import Path
 
-from ..textmatch import name_score, norm, synonyms_of
+from ..textmatch import name_score, norm, stems, synonyms_of
 
 FOLDERID = {
     "desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641",
@@ -69,14 +69,22 @@ def root_of(segment: str):
         return Path(raw)
     for alt in raw.split("|"):
         n = norm(alt)
-        m = re.fullmatch(r"([a-z])(?: ?:)?(?: ?(?:surucusu|surucu|diski|disk|drive|sürücüsü))?(?:'?(?:de|da|deki|daki|ye|ya|ndeki|ndaki))?", n)
-        if m and len(n) <= 14:
+        m = re.fullmatch(r"([a-z])(?: ?:)?(?: ?(?:surucusu|surucu|diski|disk|drive)(?:n?(?:deki|daki|den|dan|de|da|e|a)|ye|ya)?|'? ?(?:deki|daki|den|dan|de|da|ye|ya|ndeki|ndaki))?", n)
+        if m and len(n) <= 20:
             d = m.group(1).upper() + ":\\"
             if Path(d).exists():
                 return Path(d)
         for key, words in KNOWN_WORDS.items():
-            if n in words or (synonyms_of(n) & words):
+            if n in words:
                 return known_folder(key)
+        for pool in (set(stems(n)), synonyms_of(n)):
+            best, best_len = None, 0
+            for key, words in KNOWN_WORDS.items():
+                hit = max((len(w) for w in pool & words), default=0)
+                if hit > best_len:
+                    best, best_len = key, hit
+            if best:
+                return known_folder(best)
     return None
 
 
