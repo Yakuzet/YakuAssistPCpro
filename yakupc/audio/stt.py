@@ -59,10 +59,16 @@ class Transcriber:
         if self.model is not None:
             return
         from faster_whisper import WhisperModel
+        from ..downloads import whisper_path
         root = MODELS / "whisper"
         root.mkdir(parents=True, exist_ok=True)
+
+        def source(name):
+            local = whisper_path(name)
+            return str(local) if local else name
+
         try:
-            self.model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute,
+            self.model = WhisperModel(source(self.model_name), device=self.device, compute_type=self.compute,
                                       download_root=str(root))
             self.transcribe(np.zeros(16000, dtype=np.float32), prompt="")
         except Exception as e:
@@ -72,7 +78,7 @@ class Transcriber:
             self.device, self.compute = "cpu", "int8"
             if self.model_name in ("large-v3", "large-v3-turbo", "medium"):
                 self.model_name = "small"
-            self.model = WhisperModel(self.model_name, device="cpu", compute_type="int8", download_root=str(root))
+            self.model = WhisperModel(source(self.model_name), device="cpu", compute_type="int8", download_root=str(root))
 
     def transcribe(self, audio: np.ndarray, prompt: str = "", language: str = "tr", fast: bool = False) -> str:
         self.load()

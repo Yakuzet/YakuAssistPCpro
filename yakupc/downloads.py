@@ -47,10 +47,15 @@ def ensure_voice(voice: str, progress=None) -> Path:
     return onnx
 
 
-def whisper_cached(model: str) -> bool:
+def whisper_path(model: str):
     root = MODELS / "whisper"
     tag = model.replace("/", "--")
-    return any(root.glob(f"models--*{tag}*/snapshots/*/model.bin"))
+    hits = sorted(root.glob(f"models--*{tag}*/snapshots/*/model.bin"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return hits[0].parent if hits else None
+
+
+def whisper_cached(model: str) -> bool:
+    return whisper_path(model) is not None
 
 
 def ensure_whisper(model: str, progress=None):

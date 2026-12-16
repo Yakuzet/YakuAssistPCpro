@@ -196,6 +196,9 @@ class DesktopWidget(QWidget):
 
     def show_user(self, text):
         self.fade_timer.stop()
+        if not (text or "").strip():
+            self.user.setText("")
+            return
         fm = self.user.fontMetrics()
         self.user.setText(fm.elidedText("“" + text + "”", Qt.ElideRight, self.user.width() or 200))
 
