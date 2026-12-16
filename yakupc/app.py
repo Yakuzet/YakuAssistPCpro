@@ -349,6 +349,9 @@ class App(QObject):
     def manual_listen(self):
         if not self.listener:
             return
+        if self.listener.mode == "listen" or self.listener.busy:
+            self.cancel_listen()
+            return
         if self.settings.muted:
             self.toggle_mute()
         if self.settings.chime:
@@ -356,6 +359,16 @@ class App(QObject):
         self.llm.warm()
         self._raise(True)
         self.listener.listen(timeout=8)
+
+    def cancel_listen(self):
+        self.speaker.stop()
+        if self.agent.live:
+            self.agent.set_live(False)
+        self.listener.sleep()
+        self._raise(False)
+        self.widget.idle_later(8000)
+        if self.settings.chime:
+            ttsmod.chime("end")
 
     def toggle_mute(self):
         self.settings.muted = not self.settings.muted

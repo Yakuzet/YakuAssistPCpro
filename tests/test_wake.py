@@ -36,3 +36,11 @@ def test_other_phrase():
 
 def test_alternatives():
     assert match("selam asistan bana bak", "hey yaku", alternatives=["selam asistan"]) is not None
+
+
+def test_prompt_echo_detection():
+    from yakupc.audio.stt import Transcriber
+    assert Transcriber._echoes("Hey Yaku.", "Hey Yaku.")
+    assert Transcriber._echoes("Yaku", "Hey Yaku.")
+    assert not Transcriber._echoes("Hey Yaku saat kaç?", "Hey Yaku.")
+    assert not Transcriber._echoes("", "Hey Yaku.")

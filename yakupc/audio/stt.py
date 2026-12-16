@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from ..config import MODELS
-from ..textmatch import norm
+from ..textmatch import name_score, norm
 
 log = logging.getLogger("yakupc.stt")
 
@@ -80,6 +80,11 @@ class Transcriber:
                 self.model_name = "small"
             self.model = WhisperModel(source(self.model_name), device="cpu", compute_type="int8", download_root=str(root))
 
+    @staticmethod
+    def _echoes(text, prompt):
+        words = norm(text).split()
+        return bool(words) and set(words) <= set(norm(prompt).split())
+
     def transcribe(self, audio: np.ndarray, prompt: str = "", language: str = "tr", fast: bool = False) -> str:
         self.load()
         with self.lock:
@@ -95,8 +100,10 @@ class Transcriber:
                     continue
                 parts.append(s.text)
         text = " ".join(p.strip() for p in parts).strip()
-        if prompt and norm(text) == norm(prompt):
-            return ""
+        if prompt and self._echoes(text, prompt):
+            plain = self.transcribe(audio, prompt="", language=language, fast=True)
+            if not plain or name_score(plain, text) < 0.5:
+                return ""
         n = norm(text)
         if not n or any(h == n or (h in n and len(n) < len(h) + 6) for h in HALLUCINATIONS):
             return ""
