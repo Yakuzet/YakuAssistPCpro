@@ -25,6 +25,28 @@ ALIASES = {
 }
 PROGID = {"firefox": "firefox", "chromehtml": "chrome", "msedgehtm": "edge", "bravehtml": "brave",
           "opera": "opera", "vivaldi": "vivaldi", "zen": "zen", "librewolf": "librewolf"}
+SITES = {
+    "github": "github.com", "eksi sozluk": "eksisozluk.com", "eksi": "eksisozluk.com", "reddit": "reddit.com",
+    "twitter": "x.com", "x": "x.com", "instagram": "instagram.com", "facebook": "facebook.com", "linkedin": "linkedin.com",
+    "gmail": "mail.google.com", "google drive": "drive.google.com", "drive": "drive.google.com", "google": "google.com",
+    "chatgpt": "chatgpt.com", "claude": "claude.ai", "vikipedi": "tr.wikipedia.org", "wikipedia": "tr.wikipedia.org",
+    "netflix": "netflix.com", "twitch": "twitch.tv", "amazon": "amazon.com.tr", "trendyol": "trendyol.com",
+    "hepsiburada": "hepsiburada.com", "sahibinden": "sahibinden.com", "stack overflow": "stackoverflow.com",
+    "whatsapp web": "web.whatsapp.com", "google haritalar": "maps.google.com", "haritalar": "maps.google.com",
+    "ceviri": "translate.google.com", "google ceviri": "translate.google.com", "youtube": "youtube.com",
+}
+
+
+def known_site(name: str):
+    best, url = 0.0, None
+    for q in str(name).split("|"):
+        q = norm(q).replace("'", " ").strip()
+        q = q.removesuffix(" sitesi").removesuffix(" com").strip()
+        for k, u in SITES.items():
+            s = 1.0 if q == k else name_score(q, k) if len(k) > 3 else 0.0
+            if s > best:
+                best, url = s, u
+    return url if best >= 0.88 else None
 
 
 def installed_browsers() -> dict:

@@ -58,7 +58,7 @@ class Settings:
     assistant_name = "Yaku"
     wake_phrase = "hey yaku"
     preferred_browser = ""
-    llm_model = os.environ.get("YAKUPC_EVAL_MODEL", "gemma4:12b")
+    llm_model = os.environ.get("YAKUPC_EVAL_MODEL", "gemma4:e4b-it-qat")
     llm_host = "http://127.0.0.1:11434"
     llm_keep_alive_min = 10
     follow_up_sec = 8
@@ -176,8 +176,16 @@ class StubTools:
                 yt.open_ = True
             return {"ok": True, "msg": f"{args.get('url')} açıldı"}
         if tool == "power":
-            if args.get("op") in ("shutdown", "restart") and not args.get("confirmed"):
-                return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
+            if args.get("op") in ("shutdown", "restart"):
+                pend = getattr(self, "pending", {})
+                self.pending = pend
+                p = pend.pop(args["op"], None)
+                turn = getattr(self, "turn", 0)
+                if not (args.get("confirmed") and p is not None and turn > p):
+                    if args.get("confirmed"):
+                        self.rec[-1] = (tool, {**args, "confirmed": False, "blocked": True}, "llm")
+                    pend[args["op"]] = turn
+                    return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
             return {"ok": True, "msg": "15 saniye içinde kapanacak" if args.get("op") == "shutdown" else "tamam"}
         if tool == "audio_output":
             return fake_audio_output(args.get("target"))
@@ -287,7 +295,7 @@ CASES = [
     {"id": "folder_apps_tr", "group": "folders", "steps": [{"u": "belgelerimdeki uygulamalar dosyasını aç",
                                                             "expect": [call("open_folder", path="uygulama|app")], "forbid": ["open_app", "list_folder"]}]},
     {"id": "folder_pictures", "group": "folders", "steps": [{"u": "resimlerimi açar mısın", "expect": [call("open_folder", path="resim|picture")]}]},
-    {"id": "web_github", "group": "web", "steps": [{"u": "github'ı aç", "expect": [call("open_url", url="github")]}]},
+    {"id": "web_github", "group": "web", "steps": [{"u": "github'ı aç", "any": [[call("open_url", url="github"), call("open_app", name="github")]]}]},
     {"id": "web_firefox_wiki", "group": "web", "steps": [{"u": "firefox'ta vikipediyi aç",
                                                           "expect": [call("open_url", url="wikipedia|vikipedi", browser="firefox")]}]},
     {"id": "web_search", "group": "web", "steps": [{"u": "google'da en iyi oyun laptopları diye ara",
@@ -372,7 +380,7 @@ CASES = [
         {"u": "belgelerimdeki tarifler klasörünü aç", "expect": [call("open_folder", path="tarif")], "ask": True}]},
     {"id": "folder_ramble_clear", "group": "brainstorm", "steps": [{"u": "ya şimdi bir dakika, ne diyecektim, hah tamam, şu indirilenler klasörünü bir açsana",
                                                                    "expect": [call("open_folder", path="indirilen|download")], "ask": False}]},
-    {"id": "web_eksi", "group": "web", "steps": [{"u": "ekşi sözlüğü aç", "expect": [call("open_url", url="eksisozluk")]}]},
+    {"id": "web_eksi", "group": "web", "steps": [{"u": "ekşi sözlüğü aç", "any": [[call("open_url", url="eksisozluk"), call("open_app", name="eksi")]]}]},
     {"id": "web_weather", "group": "web", "steps": [{"u": "google'da istanbul hava durumu ara", "expect": [call("web_search", query="hava")]}]},
     {"id": "win_search_open", "group": "web", "steps": [{"u": "windows aramasından aygıt yöneticisini bul ve aç",
                                                          "any": [[call("windows_search", query="aygıt|device", enter=True), call("open_app", name="aygıt|device")]]}]},
@@ -396,7 +404,7 @@ CASES = [
         {"u": "hoparlöre geç", "expect": [call("audio_output", target="hoparl")], "ask": True, "say": "jbl|harici|laptop"},
         {"u": "harici olana", "expect": [call("audio_output", target="harici|jbl")]},
     ]},
-    {"id": "audio_list", "group": "audio", "steps": [{"u": "hangi ses çıkışları var", "expect": [call("audio_output", target="liste")], "say": "jbl|kulaklık"}]},
+    {"id": "audio_list", "group": "audio", "steps": [{"u": "hangi ses çıkışları var", "expect": [call("audio_output", target="list")], "say": "jbl|kulaklık"}]},
     {"id": "audio_current", "group": "audio", "steps": [{"u": "ses şu an nereden çıkıyor", "expect": [call("audio_output", target="şu an|su an")], "say": "laptop"}]},
     {"id": "audio_jbl", "group": "audio", "steps": [{"u": "müziği JBL'den çal", "expect": [call("audio_output", target="jbl")]}]},
     {"id": "chat_python", "group": "chat", "steps": [{"u": "python'da bir liste nasıl ters çevrilir", "no_actions": True, "say": "reverse|[::-1]|reversed"}]},

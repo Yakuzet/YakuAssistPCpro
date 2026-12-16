@@ -112,6 +112,9 @@ class Tools:
             sc, a = good[0]
             appsmod.launch(a, args)
             return ok(f"{a.extra.get('display', a.name)} açıldı", {"source": a.source})
+        site = web.known_site(name)
+        if site:
+            return self.t_open_url(site)
         query = name.split("|")[0]
         appsmod.windows_search(query)
         best = appsmod.search_best_match_name()
@@ -357,13 +360,21 @@ class Tools:
                 return fail("Steam'de kayıtlı hesap yok")
             cur = next((a["persona"] for a in accs if a["current"]), None)
             return ok("Steam hesapları", {"accounts": [a["persona"] for a in accs], "current": cur}, report=True)
-        pending = getattr(self, "_steam_pending", None)
-        allowed = bool(confirmed) and pending is not None and time.time() - pending < 120
-        self._steam_pending = None
-        r = gamestores.steam_switch(str(name), allowed)
+        r = gamestores.steam_switch(str(name), self._confirmed("steam", confirmed))
         if r.get("need_confirm"):
-            self._steam_pending = time.time()
+            self._ask_confirm("steam")
         return self._store_result(r)
+
+    def _confirmed(self, key, confirmed):
+        pend = getattr(self, "_pending_confirm", {})
+        self._pending_confirm = pend
+        p = pend.pop(key, None)
+        return bool(confirmed) and p is not None and time.time() - p[0] < 120 and getattr(self, "turn", 0) > p[1]
+
+    def _ask_confirm(self, key):
+        pend = getattr(self, "_pending_confirm", {})
+        pend[key] = (time.time(), getattr(self, "turn", 0))
+        self._pending_confirm = pend
 
     def t_discord(self, op, channel=None, server=None, **_):
         if op == "join":
@@ -394,7 +405,8 @@ class Tools:
         return fail(f"bilinmeyen müzik işlemi: {op}")
 
     def t_power(self, op, confirmed=False, **_):
-        if op in ("shutdown", "restart") and not confirmed:
+        if op in ("shutdown", "restart") and not self._confirmed(op, confirmed):
+            self._ask_confirm(op)
             return fail("bu işlem için önce kullanıcıdan onay al", need_confirm=True)
         if op == "lock":
             system.lock()

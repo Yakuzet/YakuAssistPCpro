@@ -86,14 +86,10 @@ def plan() -> Plan:
     vram = best.vram_gb if best else 0.0
     ram = ram_gb()
     cuda = cuda_ok()
-    if vram >= 10.5:
-        llm, fb = "gemma4:12b", ["qwen3.5:9b", "gemma3:12b", "qwen3:8b"]
-    elif vram >= 7.5:
-        llm, fb = "qwen3.5:9b", ["gemma4:e4b", "qwen3:8b"]
-    elif vram >= 5 or ram >= 24:
-        llm, fb = "gemma4:e4b", ["qwen3.5:4b", "qwen3:4b"]
+    if vram >= 4.5 or ram >= 24:
+        llm, fb = "gemma4:e4b-it-qat", ["gemma4:e4b", "qwen3.5:4b"]
     else:
-        llm, fb = "qwen3.5:4b", ["qwen3:4b", "gemma3:4b"]
+        llm, fb = "qwen3.5:4b", ["gemma4:e2b-it-qat", "qwen3:4b"]
     if cuda and vram >= 5.5:
         stt = ("large-v3-turbo", "cuda", "float16")
         wake = ("large-v3-turbo", "cuda")

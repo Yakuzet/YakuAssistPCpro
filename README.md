@@ -33,7 +33,7 @@ speech synthesis all run locally on your own machine; no cloud account or API ke
 |---|---|---|
 | OS | Windows 10/11 64-bit | Windows 11 64-bit |
 | RAM | 8 GB | 16 GB or more |
-| GPU | none (CPU only, slower) | NVIDIA GPU with 8 GB or more VRAM |
+| GPU | none (CPU only, slower) | NVIDIA GPU with 6 GB or more VRAM |
 | Disk | about 6 GB free | about 15 GB free |
 | Audio | microphone and speakers | headset or a good USB microphone |
 
@@ -41,12 +41,11 @@ The app picks models from what it finds:
 
 | VRAM | Language model | Speech recognition |
 |---|---|---|
-| 10.5 GB or more | `gemma4:12b` | `large-v3-turbo` on CUDA (float16) |
-| 7.5 GB or more | `qwen3.5:9b` | `large-v3-turbo` on CUDA |
-| 5 GB or more, or 24 GB RAM | `gemma4:e4b` | `large-v3-turbo` on CUDA, or `small` on CPU |
+| 5.5 GB or more | `gemma4:e4b-it-qat` | `large-v3-turbo` on CUDA (float16) |
+| 4.5 GB or more, or 24 GB RAM | `gemma4:e4b-it-qat` | `large-v3-turbo` on CUDA (int8), or `small` on CPU |
 | less | `qwen3.5:4b` | `small` or `base` on CPU |
 
-If a model cannot be downloaded, the next smaller alternative is tried.
+The language model is kept small on purpose: `gemma4:e4b-it-qat` takes about 3 GB of VRAM, so the whole assistant stays around 4.5 GB and leaves room for games. Larger models can be picked in Settings. If a model cannot be downloaded, the next alternative is tried.
 
 ## First run
 

@@ -16,6 +16,7 @@ TOOL_NAMES = [l.split(" ", 1)[0] for l in TOOL_DOC.splitlines() if l.strip()]
 SCHEMA = {
     "type": "object",
     "properties": {
+        "note": {"type": "string"},
         "say": {"type": "string"},
         "actions": {
             "type": "array",
@@ -28,11 +29,12 @@ SCHEMA = {
         "ask": {"type": "boolean"},
         "expect_long": {"type": "boolean"},
     },
-    "required": ["say", "actions", "ask", "expect_long"],
+    "required": ["note", "say", "actions", "ask", "expect_long"],
 }
 
 RULES = """
-ÇIKTI: Her zaman tek bir JSON nesnesi: {"say": "...", "actions": [{"tool": "...", "args": {...}}], "ask": false, "expect_long": false}
+ÇIKTI: Her zaman tek bir JSON nesnesi: {"note": "...", "say": "...", "actions": [{"tool": "...", "args": {...}}], "ask": false, "expect_long": false}
+- note: sesli okunmaz, kendine kısa not. Önce burada düşün: kullanıcı tam olarak ne istiyor, hangi araç gerekli; hesap ya da mantık sorusuysa işlemi burada adım adım yap (ör. "5x12=60, 60-17=43"). Komutlarda birkaç kelime yeter.
 - say: sesli okunacak doğal Türkçe. Markdown, emoji, madde işareti yok. Komutlarda 1 kısa cümle; sohbet ve sorularda gerektiği kadar ama yine de kısa.
 - actions: sırayla çalışacak araçlar; gerek yoksa boş liste.
 - ask: kullanıcıdan cevap bekliyorsan true.
@@ -55,11 +57,12 @@ KURALLAR:
 14. Kullanıcı kişisel bir bilgi verip hatırlamanı isterse remember kullan.
 15. Yeni kişilik istenirse soru sormadan persona create çağır; prompt'u kullanıcının tarifinden sen yaz. Ayar ve kişilik isteklerinde (konuşma hızı, ses, köşe, tarayıcı, uyanma sözcüğü) set_setting/persona ile hemen uygula.
 16. Kullanıcı senin davranışın hakkında bir istek ya da eleştiri söylerse ("bir daha ... yapma", "bundan sonra ...", "şunu böyle yap") bu bir komut değil: önceki işi tekrar yapma, remember ile tercihi kaydet ve kısaca onayla ("Tamam, bundan sonra adları okumam.").
+17. Genel bilgi, hesap, tavsiye ve sohbet sorularını araç çağırmadan kendin cevapla, asla geri çevirme. Hesapta işlemi adım adım yap ve sonucu kısa gerekçesiyle söyle ("5 çarpı 12, 60 eder; 17 inince 43 kalır."). Kullanıcı halini anlatırsa ("yorgunum", "sıkıldım") önce buna içtenlikle karşılık ver.
 """
 
 
 FAST_STOP = {"dur", "tamam dur", "dur dur", "yeter", "durdur", "tamam", "stop", "kes", "dur artik", "tamam yeter", "bekle"}
-FAST_END = re.compile(r"^(tamam |peki |eyvallah |sag ol |tesekkurler |tesekkur ederim )*(sen )?(artik )?(kapanabilirsin|kapan|gorusuruz|bu kadar yeter|simdilik bu kadar|uyuyabilirsin|uyu)( artik)?$")
+FAST_END = re.compile(r"^(tamam |peki |eyvallah |sag ol |tesekkurler |tesekkur ederim |dostum )*(sen )?(artik )?(kapanabilirsin|kapan|gorusuruz|bu kadar yeter|simdilik bu kadar|bu kadar|uyuyabilirsin|uyu)( artik)?( tesekkurler| tesekkur ederim| sag ol| eyvallah| dostum)*$")
 FAST_LIVE = re.compile(r"^(hadi )?(bir )?canli (sohbet|muhabbet|konusma)(i|yi)? ?(baslat|ac|basla|baslatalim|yapalim|acalim)?$")
 FAST_YT = {
     "tam ekran": "fullscreen", "tam ekran yap": "fullscreen", "tam ekrana al": "fullscreen", "tam ekran ac": "fullscreen",
@@ -163,6 +166,15 @@ class Agent:
         self.thread = threading.Thread(target=self._process, args=(text, source), daemon=True, name="agent")
         self.thread.start()
 
+    @staticmethod
+    def _fix_args(tool, args):
+        if tool == "set_setting" and "key" not in args:
+            rest = {k: v for k, v in args.items() if k in Tools.SETTING_TYPES}
+            if len(rest) == 1:
+                k, v = next(iter(rest.items()))
+                return {"key": k, "value": v}
+        return args
+
     def _fast(self, text: str):
         n = norm(text).replace("'", "")
         n = re.sub(r"^(hey |lutfen |bir )", "", n).strip(" .")
@@ -225,9 +237,11 @@ class Agent:
         except Exception as e:
             log.warning("model load check failed: %s", e)
         self.ui.state("thinking")
+        self.tools.turn = getattr(self.tools, "turn", 0) + 1
         self.history.append({"role": "user", "content": text})
         self.history = self.history[-24:]
         last = {"ask": False, "expect_long": False}
+        awaiting = False
         for round_ in range(4):
             if cancel.is_set():
                 break
@@ -265,10 +279,15 @@ class Agent:
             for a in actions:
                 if cancel.is_set():
                     break
+                a["args"] = self._fix_args(a["tool"], a.get("args") or {})
                 self.ui.action(a["tool"], a.get("args") or {})
                 r = self.tools.run(a["tool"], a.get("args") or {})
                 log.info("tool %s %s -> %s", a["tool"], a.get("args"), json.dumps(r, ensure_ascii=False, default=str)[:400])
                 results.append({"tool": a["tool"], **{k: v for k, v in r.items() if k != "report"}})
+                if r.get("need_confirm"):
+                    awaiting = True
+                elif r.get("ok"):
+                    awaiting = False
                 if not r.get("ok") and a["tool"] not in ("open_app",):
                     if any(x["tool"] != a["tool"] for x in actions[actions.index(a) + 1:]):
                         results.append({"note": "önceki adım başarısız olduğu için kalan adımlar çalıştırılmadı"})
@@ -280,6 +299,8 @@ class Agent:
             if not needs:
                 break
             self.history.append({"role": "user", "content": "SONUÇ: " + json.dumps(results, ensure_ascii=False, default=str)[:6000]})
+        if awaiting:
+            last["ask"] = True
         return last
 
     def _after(self, result, cancel):
