@@ -80,6 +80,7 @@ def _ambiguous(scored):
 class Tools:
     def __init__(self, ctx):
         self.ctx = ctx
+        self._opened = {}
 
     def run(self, tool: str, args: dict) -> dict:
         fn = getattr(self, "t_" + tool, None)
@@ -159,6 +160,11 @@ class Tools:
         p, err = self._resolve_one(path)
         if err:
             return err
+        key = str(p).lower()
+        now = time.time()
+        if now - self._opened.get(key, 0) < 8:
+            return ok(f"{p} zaten açıldı")
+        self._opened[key] = now
         files.open_path(p)
         return ok(f"{p} açıldı")
 
