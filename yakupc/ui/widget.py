@@ -28,6 +28,7 @@ class DesktopWidget(QWidget):
     toggle_live = Signal()
 
     W, H = 340, 118
+    IDLE_BTN = 0.55
 
     def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.NoDropShadowWindowHint)
@@ -69,17 +70,19 @@ class DesktopWidget(QWidget):
         self.btn_mute.setChecked(bool(settings.muted))
         self.btn_chat = IconButton("", "Sohbet paneli")
         self.btn_set = IconButton("", "Ayarlar")
+        self.btn_close = IconButton("", "Kapat (asistandan çık)")
         self.btn_mute.clicked.connect(self.toggle_mute.emit)
         self.btn_chat.clicked.connect(self.open_panel.emit)
         self.btn_set.clicked.connect(self.open_settings.emit)
+        self.btn_close.clicked.connect(self.quit.emit)
         self.buttons = QWidget(self)
         bl = QHBoxLayout(self.buttons)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.setSpacing(2)
-        for b in (self.btn_mute, self.btn_chat, self.btn_set):
+        for b in (self.btn_mute, self.btn_chat, self.btn_set, self.btn_close):
             bl.addWidget(b)
         self._btn_fx = QGraphicsOpacityEffect(self.buttons)
-        self._btn_fx.setOpacity(0.0)
+        self._btn_fx.setOpacity(self.IDLE_BTN)
         self.buttons.setGraphicsEffect(self._btn_fx)
         self._btn_anim = QPropertyAnimation(self._btn_fx, b"opacity", self)
         self._btn_anim.setDuration(160)
@@ -159,7 +162,7 @@ class DesktopWidget(QWidget):
         self._fade_buttons(1.0)
 
     def leaveEvent(self, e):
-        self._fade_buttons(0.0)
+        self._fade_buttons(self.IDLE_BTN)
 
     def _fade_buttons(self, v):
         self._btn_anim.stop()

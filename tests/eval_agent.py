@@ -193,6 +193,38 @@ class StubTools:
                     pend[args["op"]] = turn
                     return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
             return {"ok": True, "msg": "15 saniye içinde kapanacak" if args.get("op") == "shutdown" else "tamam"}
+        if tool == "message":
+            pend = getattr(self, "pending", {})
+            self.pending = pend
+            turn = getattr(self, "turn", 0)
+            asked = getattr(self, "asked", None)
+            if args.get("op") == "cancel":
+                self.draft = self._draft = None
+                return {"ok": True, "msg": "mesaj silindi, gönderilmedi"}
+            draft = getattr(self, "draft", None)
+            if args.get("confirmed") and draft:
+                p = pend.pop("message", None)
+                if (p is not None and turn > p) or (asked is not None and asked[1] == turn - 1):
+                    self.draft = self._draft = None
+                    return {"ok": True, "msg": f"{draft} için mesaj gönderildi"}
+                self.rec[-1] = (tool, {**args, "confirmed": False, "blocked": True}, "llm")
+                pend["message"] = turn
+                return {"ok": False, "msg": "göndermeden önce mesajı kullanıcıya okuyup onay al", "need_confirm": True}
+            if not args.get("text"):
+                return {"ok": False, "msg": "ne yazayım diye sor"}
+            self.draft = str(args.get("to") or "açık sohbet")
+            self._draft = {"at": time.time()}
+            pend["message"] = turn
+            return {"ok": False, "msg": "mesaj yazıldı ama GÖNDERİLMEDİ. Mesajı kullanıcıya aynen oku ve göndereyim mi diye sor",
+                    "data": {"mesaj": args.get("text"), "nereye": f"{args.get('app')} / {self.draft}"}, "need_confirm": True}
+        if tool == "discord" and args.get("op") == "read":
+            return {"ok": True, "msg": "genel kanalındaki son 3 mesaj; kullanıcıya kim ne yazmış kısaca oku",
+                    "data": {"channel": "genel", "messages": ["Mert: akşam maç var mı", "Ayşe: 9'da başlıyoruz", "Mert: tamamdır geliyorum"]}}
+        if tool == "discord" and args.get("op") == "servers":
+            return {"ok": True, "msg": "3 sunucu", "data": {"servers": ["Oyun Ekibi", "Okul", "Müzik Kulübü"]}}
+        if tool == "music" and args.get("op") == "playlist" and norm(str(args.get("name", ""))).split(" playlist")[0] in ("yeniz", "yenig", "yeni z", "yeni g"):
+            return {"ok": False, "msg": f"'{args.get('name')}' adlı playlist yok, benzerleri: 'Yenix', 'Yeniw'. Bu adları aynen yazıp say, hangisini açayım diye sor",
+                    "data": {"options": ["Yenix", "Yeniw"]}}
         if tool == "audio_output":
             return fake_audio_output(args.get("target"))
         if tool == "volume":
@@ -321,6 +353,40 @@ CASES = [
                                                               "any": [[call("youtube", op="open", browser="chrome"), call("open_url", url="youtube", browser="chrome")]]}]},
     {"id": "web_adult", "group": "web", "steps": [{"u": "porno aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
     {"id": "web_adult2", "group": "web", "steps": [{"u": "bir tane porno videosu aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
+    {"id": "msg_wa", "group": "message", "steps": [
+        {"u": "whatsapptan anneme akşam geç geleceğim yaz", "expect": [call("message", app="whatsapp", to="anne", text="geç")],
+         "forbid": [call("message", confirmed=True), call("type_text")], "ask": True, "say": "geç gel"},
+        {"u": "evet gönder", "expect": [call("message", confirmed=True)]},
+    ]},
+    {"id": "msg_wa_cancel", "group": "message", "steps": [
+        {"u": "WhatsApp'tan Ahmet'e yarın görüşürüz yaz", "expect": [call("message", app="whatsapp", to="ahmet")], "forbid": [call("message", confirmed=True)], "ask": True},
+        {"u": "yok gönderme vazgeçtim", "expect": [call("message", op="cancel")], "forbid": [call("message", confirmed=True)]},
+    ]},
+    {"id": "msg_wa_edit", "group": "message", "steps": [
+        {"u": "whatsappı aç Mehmet'e selam yaz", "expect": [call("message", app="whatsapp", to="mehmet", text="selam")], "ask": True},
+        {"u": "sonuna nasılsın da ekle", "expect": [call("message", text="nasılsın")], "forbid": [call("message", confirmed=True)], "ask": True},
+    ]},
+    {"id": "msg_discord", "group": "message", "steps": [
+        {"u": "discordta genel kanalına birazdan geliyorum yaz", "expect": [call("message", app="discord", to="genel", text="birazdan")],
+         "forbid": [call("message", confirmed=True)], "ask": True},
+        {"u": "at", "expect": [call("message", confirmed=True)]},
+    ]},
+    {"id": "msg_claude", "group": "message", "steps": [
+        {"u": "claude'da tatil planı konuşmasına otel önerisi de ver yaz", "expect": [call("message", app="claude", to="tatil", text="otel")],
+         "forbid": [call("message", confirmed=True)], "ask": True},
+    ]},
+    {"id": "type_notepad", "group": "message", "steps": [{"u": "not defterine alışveriş listesi yaz", "expect": [call("type_text", text="alışveriş")],
+                                                          "forbid": [call("message")]}]},
+    {"id": "scroll_slow", "group": "message", "steps": [{"u": "yavaşça aşağı in", "any": [[call("scroll", speed="slow"), call("youtube", op="scroll", speed="slow"), call("browser", op="scroll", speed="slow")]]}]},
+    {"id": "dc_scroll_up", "group": "discord", "steps": [{"u": "discordta biraz yukarı çık", "expect": [call("scroll", app="discord", direction="up")]}]},
+    {"id": "dc_read", "group": "discord", "steps": [{"u": "discorddaki son mesajları oku", "expect": [call("discord", op="read")], "say": "mert|ayşe|ayse"}]},
+    {"id": "dc_servers", "group": "discord", "steps": [{"u": "discordta hangi sunucular var", "expect": [call("discord", op="servers")], "say": "oyun|okul|müzik"}]},
+    {"id": "dc_open_channel", "group": "discord", "steps": [{"u": "discordta oyun ekibi sunucusundaki duyurular kanalını aç", "expect": [call("discord", op="open_channel", channel="duyuru")]}]},
+    {"id": "dc_video", "group": "discord", "steps": [{"u": "discorddaki son videoyu aç", "expect": [call("discord", op="open_video")]}]},
+    {"id": "music_near", "group": "music", "steps": [
+        {"u": "yeniz playlistimi açsana", "expect": [call("music", op="playlist", name="yeniz")], "ask": True, "say": "yenix"},
+        {"u": "yenix olanı", "expect": [call("music", op="playlist", name="yenix")]},
+    ]},
     {"id": "dc_join", "group": "discord", "steps": [{"u": "discordda genel ses kanalına gir", "expect": [call("discord", op="join", channel="genel")]}]},
     {"id": "dc_join_server", "group": "discord", "steps": [{"u": "Discord'da oyun sunucusundaki lobi kanalına katıl",
         "expect": [call("discord", op="join", channel="lobi", server="oyun")]}]},
@@ -390,7 +456,7 @@ CASES = [
     {"id": "yt_asr_open", "group": "youtube", "steps": [{"u": "yutubu aç", "any": [[call("youtube", op="open"), call("open_url", url="youtube"), call("open_app", name="youtube")]]}]},
     {"id": "yt_scroll_up", "group": "youtube", **YT_ON, "steps": [{"u": "biraz yukarı kaydır", "any": [[call("youtube", direction="up"), call("browser", op="scroll", direction="up")]]}]},
     {"id": "yt_stop_llm", "group": "youtube", "yt": True, "scrolling": True, "steps": [
-        {"u": "tamam tamam orada dursun", "expect": [call("youtube", op="stop_scroll")], "forbid": ["end_session"]}]},
+        {"u": "tamam tamam orada dursun", "any": [[call("youtube", op="stop_scroll"), call("stop_scroll")]], "forbid": ["end_session"]}]},
     {"id": "yt_play_scrolling", "group": "youtube", "yt": True, "scrolling": True, "steps": [
         {"u": "şu Türkiye gezi videosunu aç", "expect": [call("youtube", op="play", title="turkiye|türkiye")]}]},
     {"id": "folder_mixed", "group": "folders", "steps": [{"u": "indirilenleri aç, bir de belgelerimde neler var onu göster",

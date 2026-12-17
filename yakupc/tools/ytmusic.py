@@ -13,6 +13,7 @@ from . import web, winput
 log = logging.getLogger("yakupc.ytmusic")
 
 HOME = "https://music.youtube.com/"
+SURE = 0.9
 _lock = threading.Lock()
 
 
@@ -148,10 +149,12 @@ def _best(name, items):
     scored = sorted(((max(name_score(name, n), 0.95 if norm(name) == norm(n) else 0), n, c, href) for n, c, href in items),
                     key=lambda x: -x[0])
     if not scored or scored[0][0] < 0.62:
-        return None, [n for _, n, _, _ in scored[:5]]
+        return None, []
     close = [x for x in scored[1:] if scored[0][0] - x[0] < 0.03]
     if close:
         return None, [scored[0][1]] + [x[1] for x in close[:4]]
+    if scored[0][0] < SURE:
+        return None, [x[1] for x in scored[:4] if x[0] >= 0.62]
     return scored[0], []
 
 
@@ -172,20 +175,53 @@ def _press_play(h, shuffle=False, timeout=6.0):
     return False
 
 
+def _library(h):
+    items, last, t0 = [], -1, time.time()
+    while time.time() - t0 < 8:
+        items = playlists(h)
+        if items and len(items) == last:
+            break
+        last = len(items)
+        time.sleep(0.8)
+    return items
+
+
+def _show_library(h):
+    for c in _controls(h, ("HyperlinkControl", "ListItemControl", "TabItemControl"), deadline=3.0):
+        href = _href(c)
+        if href.rstrip("/").endswith("/library") or re.match(r"^(kitaplık|library)$", (c.Name or "").strip(), re.I):
+            if _invoke(c):
+                return
+    winput.focus(h)
+    winput.press("esc")
+    time.sleep(0.1)
+    winput.press("ctrl+l")
+    time.sleep(0.2)
+    winput.type_text(HOME + "library/playlists", delay=0.002)
+    winput.press("enter")
+
+
 def play_playlist(name, shuffle=False):
     h, how = open_app(HOME + "library/playlists")
     if not h:
         return {"ok": False, "msg": "YouTube Music penceresi açılamadı"}
-    items = playlists(h)
+    items = _library(h)
+    if not items:
+        _show_library(h)
+        time.sleep(2.0)
+        items = _library(h)
     hit, options = _best(name, items)
-    if not hit:
+    if not hit and not options:
         _search(h, name)
-        items = playlists(h)
-        hit, options = _best(name, items)
+        found = playlists(h)
+        hit, options = _best(name, found)
+        if not hit and not options:
+            return {"ok": False, "msg": f"'{name}' adlı playlisti ne kitaplığında ne aramada bulabildim; aramayı ekranda bıraktım"}
     if not hit:
-        if options:
-            return {"ok": False, "msg": "playlisti tam çıkaramadım, hangisi diye sor", "options": options}
-        return {"ok": False, "msg": f"'{name}' adlı playlisti bulamadım"}
+        exact = any(norm(o) == norm(name) for o in options)
+        msg = ("bu adda birden fazla playlist var: " if exact else f"'{name}' adlı playlist yok, benzerleri: ") + \
+            ", ".join(f"'{o}'" for o in options) + ". Bu adları aynen yazıp say, hangisini açayım diye sor"
+        return {"ok": False, "msg": msg, "options": options}
     score, title, ctrl, href = hit
     _invoke(ctrl)
     time.sleep(2.0)

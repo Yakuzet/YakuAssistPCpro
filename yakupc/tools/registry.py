@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..textmatch import name_score, norm
 from . import apps as appsmod
-from . import audio_out, discord, files, gamestores, system, web, winput, ytmusic
+from . import audio_out, discord, files, gamestores, messaging, system, web, winput, ytmusic
 
 log = logging.getLogger("yakupc.tools")
 
@@ -45,13 +45,16 @@ windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonuc
 system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
 volume {op, value?}: op = set (value 0-100 arası sayı; "sonuna kadar" = 100), up, down (value = kaç puan, varsayılan 10; "biraz aç/kıs" → up/down), mute, unmute.
 audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıcının kelimesi aynen: "kulaklık", "hoparlör", "laptop", "harici", "monitör" ya da "JBL" gibi bir ad. Cihazı araç seçer; sen seçme, önce sorma. Araç seçenek dönerse onları sayıp hangisi diye sor, cevaptaki adla tekrar çağır. Hangi çıkışlar var sorusunda target="liste", şu an hangisi sorusunda target="şu an".
-discord {op, channel?, server?}: Discord sesli kanalları (ses kanalı, sesli sohbet, voice, voice chat, konuşma, odası). op = join (kanala gir/katıl; channel = yalnızca kanal adı, "kanalı" kelimesi olmadan; server = kullanıcı sunucu adı söylediyse o ad: "oyun sunucusundaki lobi kanalı" → channel "lobi", server "oyun"), leave ("sesten/voice'tan/kanaldan/konuşmadan çık", "bağlantıyı kes"), mute ("mikrofonumu kapat", "beni sustur", "sesimi kapat"), unmute ("mikrofonumu aç", "susturmayı kaldır"), deafen ("sağırlaştır", "kulaklığımı kapat", "kimseyi duymayayım"), undeafen ("sağırlaştırmayı kaldır", "kulaklığımı aç"), toggle_mute / toggle_deafen (yalnızca "aç ya da kapat" belirsizse), status (susturulmuş muyum, kanalda mıyım).
-music {op, name?, shuffle?}: YouTube Music. op = playlist (name = kullanıcının playlist adı; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
+discord {op, channel?, server?, count?}: Discord. "voice chat", "voice", "ses kanalı", "sesli sohbet", "konuşma" Discord demektir (live_chat ile karıştırma, o yalnızca "canlı sohbet"). Ses: join (ses kanalına gir/katıl; channel = yalnızca kanal adı, "kanalı" kelimesi olmadan; server = kullanıcı sunucu adı söylediyse o ad: "oyun sunucusundaki lobi kanalı" → channel "lobi", server "oyun"; sunucu söylenmediyse sorma, server'sız hemen join çağır, araç gerekirse sorar), leave ("sesten/voice'tan/kanaldan/konuşmadan çık", "bağlantıyı kes"), mute ("mikrofonumu kapat", "beni sustur"), unmute ("mikrofonumu aç", "susturmayı kaldır"), deafen ("sağırlaştır", "kulaklığımı kapat"), undeafen ("sağırlaştırmayı kaldır", "kulaklığımı aç"), toggle_mute / toggle_deafen (yalnızca "aç ya da kapat" belirsizse), status (susturulmuş muyum, kanalda mıyım). Gezinme: servers (hangi sunucular var), open_server (server; sunucuya geç, kanallarını da döner), channels (açık sunucunun yazı ve ses kanalları), open_channel (yazı kanalına ya da kişinin özel mesajına git; ör. {"op":"open_channel","channel":"duyurular","server":"oyun ekibi"}), read (açık kanaldaki son mesajları oku; count = kaç mesaj, varsayılan 5; "mesajları oku", "ne yazmışlar", "son mesaj ne"), open_video (açık kanalda paylaşılan son videoyu aç). Discord'da yukarı/aşağı gitmek için scroll {app:"discord"}.
+music {op, name?, shuffle?}: YouTube Music (görev çubuğundaki YouTube Music uygulaması da bununla açılır). op = playlist (name = kullanıcının söylediği playlist adı, düzeltmeden aynen; ad tuhaf ya da anlamsız görünse de sormadan hemen çağır ("yeniz playlistimi aç" → name "yeniz"); araç benzerlerini bulur, seçenek dönerse onları sayıp hangisi diye sor; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op, app?}: close, minimize, maximize, restore (küçültülmüşü geri aç), focus (öne getir), show_desktop. app = kullanıcı bir uygulama/pencere adı söylediyse ("Edge penceresini küçült" → app "Edge"); söylemediyse boş bırak, öndeki pencere kullanılır.
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
 power {op, confirmed?}: lock, sleep, shutdown, restart, cancel. shutdown/restart için önce sor, kullanıcı onaylayınca confirmed=true.
-type_text {text}: öndeki pencereye yazı yaz.
+type_text {text, app?, enter?}: yazı yaz (mesaj değil, kutuya/alana yazı). app verilirse önce o pencere öne alınır ("Not Defteri'ne şunu yaz" → app "Not Defteri"); yoksa öndeki pencere. enter=true yalnızca kullanıcı "yaz ve ara/onayla/enter'a bas" derse.
+message {app, to, text, server?, confirmed?, op?}: birine/bir kanala/bir sohbete MESAJ yaz ve gönder. app = whatsapp, discord ya da claude. to = WhatsApp'ta kişi/grup adı; Discord'da yazı kanalı adı (# ve "kanalı" olmadan) ya da kişi adı, server = sunucu söylendiyse; Claude'da konuşmanın/sohbetin adı ("tatil planı konuşmasına X yaz" → to "tatil planı", text "X"; ad söylenmediyse boş). text = kullanıcının söylediği mesaj, kendi sözünle değiştirme, "ona ... de" içindeki asıl mesajı yaz. Uygulamayı ve sohbeti kendisi açar: "WhatsApp'ı aç, Mehmet'e selam yaz" → yalnızca message, open_app çağırma. İlk çağrı mesajı kutuya yazar ama GÖNDERMEZ. Sonra mesajı kullanıcıya aynen okuyup "göndereyim mi?" diye sor (ask=true). Evet derse message {confirmed:true}; değiştirmek isterse yeni text ile tekrar çağır; vazgeçerse message {op:"cancel"}. confirmed'i ilk çağrıda asla gönderme.
+scroll {direction, speed?, app?, mode?, amount?}: öndeki ya da adı verilen pencerede kaydır ("aşağı in", "yavaşça aşağı git", "yukarı çık"); hiçbir şey açma, YouTube açma. direction down|up; speed slow ("yavaşça") | normal | fast; mode continuous (varsayılan, "dur" denene kadar sürer) ya da once ("biraz yukarı/aşağı git", "bir sayfa in" gibi kısa kaydırma; amount = tık sayısı, biraz=3). app = uygulama adı ("Discord'da biraz yukarı çık" → app "discord", mode once). YouTube içindeyken youtube scroll da olur.
+stop_scroll {}: süren kaydırmayı durdur.
 press_keys {keys}: tuş kombinasyonu bas, ör. "ctrl+s", "enter", "alt+tab".
 remember {fact}: kullanıcı hakkında kalıcı bir bilgiyi hatırla.
 forget {fact}: hatırlanan bilgiyi sil.
@@ -91,8 +94,16 @@ class Tools:
         fn = getattr(self, "t_" + tool, None)
         if not fn:
             return fail(f"bilinmeyen araç: {tool}")
+        kwargs = {k: v for k, v in (args or {}).items() if v is not None}
         try:
-            return fn(**{k: v for k, v in (args or {}).items() if v is not None})
+            try:
+                return fn(**kwargs)
+            except Exception as e:
+                if "not connected to server" not in str(e).lower() and "-2147220995" not in str(e):
+                    raise
+                log.warning("%s: stale UI element, retrying once", tool)
+                time.sleep(0.8)
+                return fn(**kwargs)
         except TypeError as e:
             log.exception("bad args for %s", tool)
             return fail(f"{tool} için argümanlar hatalı: {e}")
@@ -380,7 +391,28 @@ class Tools:
         pend[key] = (time.time(), getattr(self, "turn", 0))
         self._pending_confirm = pend
 
-    def t_discord(self, op, channel=None, server=None, **_):
+    def t_discord(self, op, channel=None, server=None, count=5, **_):
+        if op == "servers":
+            r = discord.servers()
+            return ok(r["msg"], r["data"], report=True) if r["ok"] else fail(r["msg"])
+        if op == "open_server":
+            if not server:
+                return fail("hangi sunucu diye sor")
+            r = discord.open_server(str(server))
+            return ok(r["msg"], r.get("data"), report=True) if r["ok"] else self._store_result(r)
+        if op == "channels":
+            r = discord.channels()
+            return ok(r["msg"], r["data"], report=True) if r["ok"] else fail(r["msg"])
+        if op == "open_channel":
+            if not channel:
+                return fail("hangi kanal diye sor")
+            r = discord.open_text(str(channel), server)
+            return ok(r["msg"]) if r["ok"] else self._store_result(r)
+        if op == "read":
+            r = discord.read(count)
+            return ok(r["msg"], r["data"], report=True) if r["ok"] else fail(r["msg"])
+        if op == "open_video":
+            return self._store_result(discord.open_video())
         if op == "join":
             if not channel:
                 return fail("hangi ses kanalı olduğunu sor")
@@ -401,6 +433,7 @@ class Tools:
             h, how = ytmusic.open_app()
             return ok("YouTube Music açıldı") if h else fail("YouTube Music açılamadı")
         if op == "playlist":
+            name = re.sub(r"\s*(adlı |isimli )?(playlist|çalma listesi|liste)\w*$", "", str(name or "").strip(), flags=re.I).strip()
             if not name:
                 return fail("hangi playlist olduğunu sor")
             return self._store_result(ytmusic.play_playlist(str(name), bool(shuffle)))
@@ -424,9 +457,64 @@ class Tools:
         return ok({"shutdown": "15 saniye içinde kapanacak", "restart": "15 saniye içinde yeniden başlayacak",
                    "cancel": "iptal edildi", "sleep": "uyku", "lock": "kilitlendi"}.get(op, op))
 
-    def t_type_text(self, text, **_):
-        winput.type_text(text)
-        return ok("yazıldı")
+    def t_type_text(self, text, app=None, enter=False, **_):
+        if app:
+            if system.window_op("focus", app) is None:
+                return fail(f"'{app}' penceresi açık değil")
+            time.sleep(0.4)
+        winput.type_text(str(text))
+        if enter:
+            winput.press("enter")
+        return ok("yazıldı" + (" ve Enter'a basıldı" if enter else ""))
+
+    def t_scroll(self, direction="down", speed="normal", app=None, mode="continuous", amount=None, **_):
+        if app:
+            wins = system.find_windows(app)
+            if not wins:
+                return fail(f"'{app}' penceresi açık değil")
+            h = wins[0][0]
+        else:
+            h = winput.foreground()
+        direction = "up" if str(direction).lower() in ("up", "yukarı", "yukari") else "down"
+        sc = self.ctx.youtube.scroller
+        if mode == "once":
+            n = int(amount or {"slow": 2, "normal": 4, "fast": 8}.get(speed, 4))
+            sc.once(h, direction, max(1, min(n, 30)))
+            return ok("kaydırıldı")
+        sc.start(h, direction, speed)
+        self.ctx.hint_listen("scroll")
+        return ok("kaydırılıyor, 'dur' deyince durur")
+
+    def t_stop_scroll(self, **_):
+        return ok("durduruldu" if self.ctx.youtube.stop_scroll() else "zaten durmuştu")
+
+    def t_message(self, app=None, to=None, text=None, server=None, confirmed=False, op="draft", **_):
+        pending = getattr(self, "_draft", None)
+        if op == "cancel":
+            self._draft = None
+            self._pending_confirm = {k: v for k, v in getattr(self, "_pending_confirm", {}).items() if k != "message"}
+            return ok(messaging.cancel(pending)["msg"]) if pending else ok("bekleyen mesaj yok")
+        if confirmed and pending and (not text or messaging._flat(text) == pending["text"]):
+            if not self._confirmed("message", confirmed):
+                self._ask_confirm("message")
+                return fail("göndermeden önce mesajı kullanıcıya okuyup onay al", need_confirm=True)
+            if time.time() - pending.get("at", 0) > 300:
+                self._draft = None
+                return fail("bekleyen mesaj çok eskidi, göndermedim; yeniden yazmamı isteyip istemediğini sor")
+            r = messaging.send(pending)
+            if r["ok"]:
+                self._draft = None
+            return ok(r["msg"]) if r["ok"] else fail(r["msg"])
+        if not text:
+            return fail("ne yazayım diye sor")
+        r = messaging.draft(app or (pending or {}).get("app"), to, text, server, opener=lambda n: self.t_open_app(n))
+        if not r["ok"]:
+            return self._store_result(r)
+        d = r["draft"]
+        d["at"] = time.time()
+        self._draft = d
+        self._ask_confirm("message")
+        return fail(r["msg"], {"mesaj": d["text"], "nereye": f"{messaging.APPS[d['app']]} / {d['title']}"}, need_confirm=True)
 
     def t_press_keys(self, keys, **_):
         winput.press(keys.replace(" ", "").lower())

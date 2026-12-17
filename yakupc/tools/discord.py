@@ -8,7 +8,7 @@ from pathlib import Path
 import psutil
 
 from ..textmatch import name_score, norm
-from . import winput
+from . import uia, winput
 
 log = logging.getLogger("yakupc.discord")
 
@@ -87,38 +87,188 @@ def _strip(name, words):
     return re.sub(rf"\s+({words})\w*$", "", str(name or "").strip(), flags=re.I).strip()
 
 
+def _switch(h, prefix, name, server=None, what="kanal"):
+    winput.focus(h)
+    winput.press("esc")
+    time.sleep(0.15)
+    winput.press("ctrl+k")
+    time.sleep(0.5)
+    winput.type_text(prefix + name.strip(), delay=0.01)
+    time.sleep(1.0)
+    index = 0
+    items = _switcher_items(h)
+    if not items:
+        winput.press("esc")
+        return {"ok": False, "msg": f"Discord'da '{name}' adlı {what} bulamadım", "empty": True}
+    if server:
+        scored = [(name_score(server, it) + (0.3 if norm(server) in norm(it) else 0), i) for i, it in enumerate(items)]
+        scored.sort(key=lambda x: -x[0])
+        if scored[0][0] >= 0.5:
+            index = scored[0][1]
+    elif len(items) > 1:
+        ch = norm(name)
+        exact = [i for i, it in enumerate(items) if norm(it).startswith(ch)]
+        if len(exact) > 1:
+            winput.press("esc")
+            return {"ok": False, "msg": f"bu adda birden fazla {what} var, hangi sunucudaki diye sor",
+                    "options": [items[i] for i in exact[:5]]}
+    for _ in range(index):
+        winput.press("down")
+        time.sleep(0.05)
+    winput.press("enter")
+    return {"ok": True, "msg": "", "item": items[index]}
+
+
 def join_voice(channel, server=None):
     channel = _strip(channel, "ses kanal|sesli kanal|kanal|odas|voice")
     server = _strip(server, "sunucu|server") or None
     h = ensure_open()
     if not h:
         return {"ok": False, "msg": "Discord açılamadı"}
-    winput.focus(h)
-    winput.press("esc")
-    time.sleep(0.15)
-    winput.press("ctrl+k")
-    time.sleep(0.5)
-    winput.type_text("!" + channel.strip(), delay=0.01)
-    time.sleep(1.0)
-    index = 0
-    items = _switcher_items(h)
-    if server and items:
-        scored = [(name_score(server, it) + (0.3 if norm(server) in norm(it) else 0), i) for i, it in enumerate(items)]
-        scored.sort(key=lambda x: -x[0])
-        if scored[0][0] >= 0.5:
-            index = scored[0][1]
-    elif len(items) > 1:
-        ch = norm(channel)
-        exact = [i for i, it in enumerate(items) if norm(it).startswith(ch)]
-        if len(exact) > 1 and not server:
-            winput.press("esc")
-            return {"ok": False, "msg": "bu adda birden fazla ses kanalı var, hangi sunucudaki diye sor",
-                    "options": [items[i] for i in exact[:5]]}
-    for _ in range(index):
-        winput.press("down")
-        time.sleep(0.05)
-    winput.press("enter")
+    r = _switch(h, "!", channel, server, "ses kanalı")
+    if not r["ok"]:
+        return r
     return {"ok": True, "msg": f"Discord'da '{channel}' ses kanalına giriliyor"}
+
+
+CHANNEL_RX = re.compile(r"^(?:(?:unread|okunmamış)[^,]*,\s*)?(.+?)\s*\((text|voice|announcement|forum|stage|metin|ses|duyuru)[^()]*\)$", re.I)
+
+
+def _lists(h, want=None):
+    out = {}
+    for c in uia.walk(uia.root(h), deadline=6.0, depth=40):
+        try:
+            if c.ControlTypeName not in ("ListControl", "TreeControl"):
+                continue
+            n = (c.Name or "").strip()
+        except Exception:
+            continue
+        if re.match(r"^(messages in|.*kanalındaki mesajlar|mesajlar)", n, re.I):
+            out.setdefault("messages", c)
+        elif re.match(r"^(channels|kanallar)$", n, re.I):
+            out.setdefault("channels", c)
+        elif c.ControlTypeName == "TreeControl":
+            out.setdefault("servers", c)
+        if want and want in out:
+            break
+    return out
+
+
+def _server_name(raw):
+    return re.split(r",\s*", raw or "", maxsplit=1)[0].strip()
+
+
+def servers():
+    h = window()
+    if not h:
+        return {"ok": False, "msg": "Discord açık değil"}
+    tree = _lists(h, "servers").get("servers")
+    if not tree:
+        return {"ok": False, "msg": "sunucu listesini okuyamadım"}
+    names = []
+    for c in uia.find_all(tree, ("TreeItemControl",), deadline=3.0, depth=8):
+        n = _server_name(c.Name)
+        if n and not re.match(r"^(direct messages|doğrudan mesajlar|add a server|sunucu ekle|discover|keşfet)", n, re.I):
+            names.append(n)
+    return {"ok": True, "msg": f"{len(names)} sunucu", "data": {"servers": names}}
+
+
+def open_server(server):
+    server = _strip(server, "sunucu|server")
+    h = ensure_open()
+    if not h:
+        return {"ok": False, "msg": "Discord açılamadı"}
+    tree = _lists(h, "servers").get("servers")
+    items = [(c, _server_name(c.Name)) for c in uia.find_all(tree, ("TreeItemControl",), deadline=3.0, depth=8)] if tree else []
+    scored = sorted(((max(name_score(server, n), 0.96 if norm(server) in norm(n) else 0), n, c) for c, n in items if n),
+                    key=lambda x: -x[0])
+    if not scored or scored[0][0] < 0.6:
+        return {"ok": False, "msg": f"'{server}' adlı sunucuyu bulamadım", "options": [n for _, n, _ in scored[:5]]}
+    close = [x[1] for x in scored[1:] if scored[0][0] - x[0] < 0.03]
+    if close:
+        return {"ok": False, "msg": "birden fazla benzer sunucu var, hangisi diye sor", "options": [scored[0][1]] + close[:4]}
+    winput.focus(h)
+    uia.invoke(scored[0][2])
+    time.sleep(1.0)
+    return {"ok": True, "msg": f"{scored[0][1]} sunucusu açıldı", **channels()}
+
+
+def channels():
+    h = window()
+    if not h:
+        return {"ok": False, "msg": "Discord açık değil"}
+    lst = _lists(h, "channels").get("channels")
+    if not lst:
+        return {"ok": False, "msg": "kanal listesini okuyamadım"}
+    text, voice = [], []
+    for c in uia.find_all(lst, ("HyperlinkControl", "ButtonControl"), deadline=3.0, depth=8):
+        m = CHANNEL_RX.match((c.Name or "").strip())
+        if not m:
+            continue
+        kind = m.group(2).lower()
+        (voice if kind in ("voice", "stage", "ses") else text).append(m.group(1))
+    return {"ok": True, "msg": "kanallar", "data": {"text": text, "voice": voice}}
+
+
+def _message_box(h):
+    return uia.find(uia.root(h), ("EditControl",), r"^(message |mesaj|.*mesaj gönder)", deadline=4.0)
+
+
+def open_text(name, server=None):
+    name = _strip(name, "metin kanal|yazı kanal|kanal|chat").lstrip("#@ ")
+    server = _strip(server, "sunucu|server") or None
+    h = ensure_open()
+    if not h:
+        return {"ok": False, "msg": "Discord açılamadı"}
+    r = _switch(h, "#", name, server, "yazı kanalı")
+    if not r["ok"] and r.get("empty") and not server:
+        r = _switch(h, "@", name, None, "kişi")
+    if not r["ok"]:
+        return r
+    time.sleep(1.0)
+    return {"ok": True, "msg": f"Discord'da {r['item'] or name} açıldı", "hwnd": h}
+
+
+def _clean(text):
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def read(count=5):
+    h = window()
+    if not h:
+        return {"ok": False, "msg": "Discord açık değil"}
+    lst = _lists(h, "messages").get("messages")
+    if not lst:
+        return {"ok": False, "msg": "açık bir sohbet kanalı görünmüyor"}
+    items = [c for c in lst.GetChildren() if c.ControlTypeName == "ListItemControl" and (c.AutomationId or "").startswith("chat-messages")]
+    count = max(1, min(int(count or 5), 15))
+    msgs = [_clean(c.Name)[:400] for c in items[-count:] if _clean(c.Name)]
+    channel = re.sub(r"^(messages in|mesajlar)\s*", "", _clean(lst.Name), flags=re.I)
+    return {"ok": True, "msg": f"{channel} kanalındaki son {len(msgs)} mesaj; kullanıcıya kim ne yazmış kısaca oku",
+            "data": {"channel": channel, "messages": msgs}}
+
+
+VIDEO_RX = re.compile(r"(youtube\.com/(watch|shorts|live)|youtu\.be/|twitch\.tv/|clips\.twitch|tiktok\.com/|streamable\.com/|"
+                      r"medal\.tv/|instagram\.com/(reel|p)/|(twitter|x)\.com/[^/]+/status/|vimeo\.com/|kick\.com/|"
+                      r"\.(mp4|webm|mov|mkv)(\?|$))", re.I)
+
+
+def open_video():
+    h = window()
+    if not h:
+        return {"ok": False, "msg": "Discord açık değil"}
+    lst = _lists(h, "messages").get("messages")
+    if not lst:
+        return {"ok": False, "msg": "açık bir sohbet kanalı görünmüyor"}
+    items = [c for c in lst.GetChildren() if c.ControlTypeName == "ListItemControl"]
+    for item in reversed(items):
+        for link in uia.find_all(item, ("HyperlinkControl",), deadline=1.5, depth=12):
+            url = uia.href(link)
+            if VIDEO_RX.search(url):
+                from . import web
+                web.open_url(url, None)
+                return {"ok": True, "msg": "kanaldaki son video açıldı", "url": url}
+    return {"ok": False, "msg": "bu kanalda ekranda görünen mesajlarda video bulamadım; biraz yukarı kaydırıp tekrar deneyebilirim"}
 
 
 PANEL = re.compile(r"^(user status and settings|kullanıcı durumu ve ayarları|kullanici durumu ve ayarlari)", re.I)

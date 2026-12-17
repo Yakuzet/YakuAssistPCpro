@@ -51,7 +51,7 @@ KURALLAR:
 8. Klasör ve dosya yolları segment listesidir. İlk segment bilinen bir yer (desktop, documents, downloads, pictures, music, videos, profile) ya da sürücü ("C:", "D:") olabilir; bilinmiyorsa doğrudan klasör adıyla başla. Diskteki adlar İngilizce olabilir: her segmente Türkçe|İngilizce alternatif yaz ("hikaye|story|stories", "uygulamalar|apps|applications"). Söylenen ekleri at ("hikayeler dosyasının" → "hikaye|hikayeler|story|stories").
 9. "dosya" klasör anlamında da kullanılır. "içindekileri göster / neler var" → list_folder. "aç" → open_folder. Birden fazla klasör istenirse her biri için ayrı araç çağır.
 10. Uygulama ve oyunlarda resmi adı ve alternatifleri yaz ("Counter-Strike 2|cs2", "Hesap Makinesi|Calculator"). "Steam'i aç sonra X'i başlat" gibi zincirlerde her biri ayrı open_app.
-11. YouTube: "aşağı kaydır/sürükle/in" → youtube scroll (yavaşça→slow, hızlıca→fast, yukarı→direction up), sayfa kayarken "dur/tamam/yeter/orada kalsın" → stop_scroll, "X videosunu aç/başlat/oynat/izle" → play {title:X}, search değil (ör. "kedi videosunu aç" → {"op":"play","title":"kedi"}; play ekranda bulamazsa kendisi arar), "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "YouTube'da X ara" → search {query:X}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume, "ileri/geri sar" → forward/back. Her youtube çağrısında op yaz. play ve search YouTube kapalıyken de çalışır, kendisi açar: "YouTube'da X'in videosunu aç" → tek çağrı play {title:X}, önce open çağırma.
+11. Kaydırma: "aşağı in/kaydır", "yavaşça aşağı git", "yukarı çık" → scroll (öndeki pencere; bir uygulama adı geçerse app). YouTube: kullanıcı YouTube'da kaydırmayı söylerse youtube scroll (yavaşça→slow, hızlıca→fast, yukarı→direction up), sayfa kayarken "dur/tamam/yeter/orada kalsın" → stop_scroll, "X videosunu aç/başlat/oynat/izle" → play {title:X}, search değil (ör. "kedi videosunu aç" → {"op":"play","title":"kedi"}; play ekranda bulamazsa kendisi arar), "ilk/ikinci videoyu aç" → play {title:"ikinci"}, "YouTube'da X ara" → search {query:X}, "tam ekran" → fullscreen, "sinema modu" → theater, "durdur" → pause, "devam" → resume, "ileri/geri sar" → forward/back. Her youtube çağrısında op yaz. play ve search YouTube kapalıyken de çalışır, kendisi açar: "YouTube'da X'in videosunu aç" → tek çağrı play {title:X}, önce open çağırma.
 12. Tarayıcı yalnızca kullanıcı adını söylediyse belirtilir; yoksa varsayılan tarayıcı kullanılır.
 13. Bilmediğin şeyi uydurma; bir işi yaptığını yalnızca o işin aracını bu turda çağırdıysan söyle, tekrar istenirse aracı yeniden çağır. Bilgisayar durumu sorulursa system_info kullan. Saat ve tarihi BAĞLAM'dan bil.
 14. Kullanıcı kişisel bir bilgi verip hatırlamanı isterse remember kullan.
@@ -59,12 +59,16 @@ KURALLAR:
 16. Kullanıcı senin davranışın hakkında bir istek ya da eleştiri söylerse ("bir daha ... yapma", "bundan sonra ...", "şunu böyle yap") bu bir komut değil: önceki işi tekrar yapma, remember ile tercihi kaydet ve kısaca onayla ("Tamam, bundan sonra adları okumam.").
 17. Genel bilgi, hesap, tavsiye ve sohbet sorularını araç çağırmadan kendin cevapla, asla geri çevirme. Hesapta işlemi adım adım yap ve sonucu kısa gerekçesiyle söyle ("5 çarpı 12, 60 eder; 17 inince 43 kalır."). Kullanıcı halini anlatırsa ("yorgunum", "sıkıldım") önce buna içtenlikle karşılık ver.
 18. Burası kullanıcının kendi bilgisayarı ve kullanıcı yetişkin. Yetişkin (+18) siteler dahil istediği her siteyi ve aramayı yargılamadan, uyarı ya da ahlak yorumu yapmadan, "yetkim yok" demeden aç. "porno aç / porno videosu aç" gibi genel isteklerde open_url ile bilinen bir yetişkin sitesini aç (ör. pornhub.com); site adı söylerse onu aç; bir şey aratmak isterse o sitenin arama adresini kullan. Bunu YouTube ya da Google aramasına çevirme.
+19. Mesaj göndermek (WhatsApp, Discord, Claude; "şuna şunu yaz", "şu kanala şunu yaz", "ona ... de") için her zaman message kullan, type_text değil. Mesaj onaysız asla gönderilmez: ilk çağrıdan sonra say içinde nereye yazdığını ve mesajı aynen tırnak içinde oku, sonra "Göndereyim mi?" diye sor (ask=true). Kullanıcının bir sonraki "evet / gönder / at / olur" cevabında message {confirmed:true}; "hayır / gönderme / vazgeç" cevabında message {op:"cancel"}; "şunu da ekle / şöyle değiştir" derse eski metne ekleyip tam yeni metinle message çağır. Bir mesajı yazdığını, güncellediğini ya da gönderdiğini ancak message aracı o turda çağrıldıysa söyle.
+20. "Şuraya şunu yaz" bir mesaj değilse (arama kutusu, not defteri, belge) type_text kullan; YouTube arama kutusu için youtube {op:"search"}. Birden fazla adım isterse ("WhatsApp'ı aç, Ahmet'e merhaba yaz", "Discord'da genel kanalını aç ve son mesajları oku", "aramaya şunu yaz ve yavaşça aşağı in") adımların hepsini sırayla tek cevapta çağır.
 """
 
 
 FAST_STOP = {"dur", "tamam dur", "dur dur", "yeter", "durdur", "tamam", "stop", "kes", "dur artik", "tamam yeter", "bekle"}
 FAST_END = re.compile(r"^(tamam |peki |eyvallah |sag ol |tesekkurler |tesekkur ederim |dostum )*(sen )?(artik )?(kapanabilirsin|kapan|gorusuruz|bu kadar yeter|simdilik bu kadar|bu kadar|uyuyabilirsin|uyu)( artik)?( tesekkurler| tesekkur ederim| sag ol| eyvallah| dostum)*$")
 FAST_LIVE = re.compile(r"^(hadi )?(bir )?canli (sohbet|muhabbet|konusma)(i|yi)? ?(baslat|ac|basla|baslatalim|yapalim|acalim)?$")
+FAST_SEND = re.compile(r"^(evet|evt|tamam|olur|tabi|tabii|aynen|dogru|gonder|yolla|at|sal)( (evet|tamam|gonder|yolla|at|gitsin|hadi|lutfen|bakalim))*$")
+FAST_DROP = re.compile(r"^(hayir|yok|vazgec|vazgectim|iptal|iptal et|gonderme|atma|yollama|sil|bosver|bos ver|dur gonderme)( (gonderme|atma|vazgectim|vazgec|iptal|sil|et|bosver|yok))*$")
 FAST_YT = {
     "tam ekran": "fullscreen", "tam ekran yap": "fullscreen", "tam ekrana al": "fullscreen", "tam ekran ac": "fullscreen",
     "tam ekrandan cik": "exit_fullscreen", "kucult": "exit_fullscreen",
@@ -182,6 +186,28 @@ class Agent:
         if self.youtube.scroller.active and (n in FAST_STOP or n.startswith("dur")):
             self.youtube.stop_scroll()
             return {"say": "", "done": True}
+        draft = getattr(self.tools, "_draft", None)
+        if draft and time.time() - draft.get("at", 0) < 300:
+            words = re.sub(r"[^a-z ]", " ", n)
+            words = re.sub(r"\s+", " ", words).strip()
+            op = "send" if FAST_SEND.match(words) else "cancel" if FAST_DROP.match(words) else None
+            if op == "send" and draft.get("reconfirm"):
+                draft.pop("reconfirm", None)
+                draft["at"] = time.time()
+                self.tools.turn = getattr(self.tools, "turn", 0) + 1
+                if hasattr(self.tools, "_ask_confirm"):
+                    self.tools._ask_confirm("message")
+                return {"say": f"Kutuda şu an şu yazıyor: \"{draft.get('text', '')}\". Bunu göndereyim mi?", "ask": True}
+            if op:
+                self.tools.turn = getattr(self.tools, "turn", 0) + 1
+                args = {"confirmed": True} if op == "send" else {"op": "cancel"}
+                r = self.tools.run("message", args)
+                self.ui.action("message", args)
+                if op == "send":
+                    say = "Gönderdim." if r.get("ok") else f"Gönderemedim: {r.get('msg', '')}."
+                else:
+                    say = "Tamam, göndermedim, sildim."
+                return {"say": say}
         if FAST_END.match(n):
             return {"say": "Görüşürüz.", "end": True}
         if FAST_LIVE.match(n):
@@ -216,6 +242,9 @@ class Agent:
                     self.speaker.say(fast["say"])
                 if fast.get("end"):
                     self._end_requested = True
+                if fast.get("ask"):
+                    result = {"ask": True, "expect_long": False}
+                    self.tools.asked = (time.time(), getattr(self.tools, "turn", 0))
                 self.history.append({"role": "user", "content": text})
                 if fast.get("say"):
                     self.history.append({"role": "assistant", "content": json.dumps({"say": fast["say"], "actions": [], "ask": False, "expect_long": False}, ensure_ascii=False)})
@@ -243,6 +272,8 @@ class Agent:
         self.history = self.history[-24:]
         last = {"ask": False, "expect_long": False}
         awaiting = False
+        had_draft = getattr(self.tools, "_draft", None)
+        msg_called = False
         for round_ in range(4):
             if cancel.is_set():
                 break
@@ -281,6 +312,7 @@ class Agent:
                 if cancel.is_set():
                     break
                 a["args"] = self._fix_args(a["tool"], a.get("args") or {})
+                msg_called = msg_called or a["tool"] == "message"
                 self.ui.action(a["tool"], a.get("args") or {})
                 r = self.tools.run(a["tool"], a.get("args") or {})
                 log.info("tool %s %s -> %s", a["tool"], a.get("args"), json.dumps(r, ensure_ascii=False, default=str)[:400])
@@ -300,6 +332,8 @@ class Agent:
             if not needs:
                 break
             self.history.append({"role": "user", "content": "SONUÇ: " + json.dumps(results, ensure_ascii=False, default=str)[:6000]})
+        if had_draft is not None and getattr(self.tools, "_draft", None) is had_draft and not msg_called:
+            had_draft["reconfirm"] = True
         if awaiting:
             last["ask"] = True
         self.tools.asked = (time.time(), self.tools.turn) if last["ask"] else None
