@@ -88,7 +88,14 @@ def _strip(name, words):
 
 
 def _switch(h, prefix, name, server=None, what="kanal"):
-    winput.focus(h)
+    try:
+        return _switch_keys(h, prefix, name, server, what)
+    except winput.NotFocused:
+        return {"ok": False, "msg": "Discord penceresi önde kalmadı, güvenlik için durdum"}
+
+
+def _switch_keys(h, prefix, name, server=None, what="kanal"):
+    winput = _guarded(h)
     winput.press("esc")
     time.sleep(0.15)
     winput.press("ctrl+k")
@@ -117,6 +124,17 @@ def _switch(h, prefix, name, server=None, what="kanal"):
         time.sleep(0.05)
     winput.press("enter")
     return {"ok": True, "msg": "", "item": items[index]}
+
+
+class _guarded:
+    def __init__(self, h):
+        self.k = winput.Keys(h)
+
+    def press(self, combo):
+        self.k.press(combo)
+
+    def type_text(self, text, delay=0.004):
+        self.k.type(text, delay)
 
 
 def join_voice(channel, server=None):
@@ -369,7 +387,8 @@ def set_audio(kind, on=None):
     btn = _panel_buttons(h).get(kind)
     cur = _state(btn) if btn else None
     if btn is None or cur is None:
-        winput.focus(h)
+        if not winput.focus(h):
+            return {"ok": False, "msg": "Discord penceresini öne alamadım, kısayola basmadım"}
         winput.press(HOTKEYS[kind])
         if on is None:
             return {"ok": True, "msg": f"{names[0]}/{names[1]} (kısayol)"}

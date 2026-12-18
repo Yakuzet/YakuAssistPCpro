@@ -61,12 +61,14 @@ KURALLAR:
 18. Burası kullanıcının kendi bilgisayarı ve kullanıcı yetişkin. Yetişkin (+18) siteler dahil istediği her siteyi ve aramayı yargılamadan, uyarı ya da ahlak yorumu yapmadan, "yetkim yok" demeden aç. "porno aç / porno videosu aç" gibi genel isteklerde open_url ile bilinen bir yetişkin sitesini aç (ör. pornhub.com); site adı söylerse onu aç; bir şey aratmak isterse o sitenin arama adresini kullan. Bunu YouTube ya da Google aramasına çevirme.
 19. Mesaj göndermek (WhatsApp, Discord, Claude; "şuna şunu yaz", "şu kanala şunu yaz", "ona ... de") için her zaman message kullan, type_text değil. Mesaj onaysız asla gönderilmez: ilk çağrıdan sonra say içinde nereye yazdığını ve mesajı aynen tırnak içinde oku, sonra "Göndereyim mi?" diye sor (ask=true). Kullanıcının bir sonraki "evet / gönder / at / olur" cevabında message {confirmed:true}; "hayır / gönderme / vazgeç" cevabında message {op:"cancel"}; "şunu da ekle / şöyle değiştir" derse eski metne ekleyip tam yeni metinle message çağır. Bir mesajı yazdığını, güncellediğini ya da gönderdiğini ancak message aracı o turda çağrıldıysa söyle.
 20. "Şuraya şunu yaz" bir mesaj değilse (arama kutusu, not defteri, belge) type_text kullan; YouTube arama kutusu için youtube {op:"search"}. Birden fazla adım isterse ("WhatsApp'ı aç, Ahmet'e merhaba yaz", "Discord'da genel kanalını aç ve son mesajları oku", "aramaya şunu yaz ve yavaşça aşağı in") adımların hepsini sırayla tek cevapta çağır.
+21. "X'ten mesaj gelince haber ver / uyar", "X sadece link atarsa haber verme", "X'e bildirim sesi koy", "X'i izlemeyi bırak", "kimleri izliyorsun" → wa_watch. Bunu kurduktan sonra haberi sen değil uygulama kendisi verir; "oku" cevabını da uygulama kendisi okur.
 """
 
 
 FAST_STOP = {"dur", "tamam dur", "dur dur", "yeter", "durdur", "tamam", "stop", "kes", "dur artik", "tamam yeter", "bekle"}
 FAST_END = re.compile(r"^(tamam |peki |eyvallah |sag ol |tesekkurler |tesekkur ederim |dostum )*(sen )?(artik )?(kapanabilirsin|kapan|gorusuruz|bu kadar yeter|simdilik bu kadar|bu kadar|uyuyabilirsin|uyu)( artik)?( tesekkurler| tesekkur ederim| sag ol| eyvallah| dostum)*$")
 FAST_LIVE = re.compile(r"^(hadi )?(bir )?canli (sohbet|muhabbet|konusma)(i|yi)? ?(baslat|ac|basla|baslatalim|yapalim|acalim)?$")
+FAST_READ = re.compile(r"^(oku|okusana|okur musun|oku bakalim|mesaji oku|mesajini oku|onu oku|ne yazmis|ne yazdi|ne diyor|ne demis|ne gondermis|ne atmis)( (bakalim|lutfen|onu|mesaji|hadi|bana))*$")
 FAST_SEND = re.compile(r"^(evet|evt|tamam|olur|tabi|tabii|aynen|dogru|gonder|yolla|at|sal)( (evet|tamam|gonder|yolla|at|gitsin|hadi|lutfen|bakalim))*$")
 FAST_DROP = re.compile(r"^(hayir|yok|vazgec|vazgectim|iptal|iptal et|gonderme|atma|yollama|sil|bosver|bos ver|dur gonderme)( (gonderme|atma|vazgectim|vazgec|iptal|sil|et|bosver|yok))*$")
 FAST_YT = {
@@ -186,6 +188,11 @@ class Agent:
         if self.youtube.scroller.active and (n in FAST_STOP or n.startswith("dur")):
             self.youtube.stop_scroll()
             return {"say": "", "done": True}
+        watcher = getattr(self, "watcher", None)
+        if watcher and watcher.last and FAST_READ.match(re.sub(r"\s+", " ", re.sub(r"[^a-z ]", " ", n)).strip()):
+            said = watcher.say_last()
+            if said:
+                return {"say": said}
         draft = getattr(self.tools, "_draft", None)
         if draft and time.time() - draft.get("at", 0) < 300:
             words = re.sub(r"[^a-z ]", " ", n)

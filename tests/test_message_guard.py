@@ -72,3 +72,18 @@ def test_app_aliases():
     assert messaging.app_key("diskord") == "discord"
     assert messaging.app_key("Claude") == "claude"
     assert messaging.app_key("telegram") is None
+
+
+def test_when_tr():
+    from yakupc.tools.messaging import when_tr
+    assert when_tr("14:05") == "bugün saat 14:05"
+    assert when_tr("Yesterday") == "dün"
+    assert when_tr("Friday") == "geçen cuma"
+    assert when_tr("12/11/2026") == "12/11/2026 tarihinde"
+
+
+def test_unread_pattern():
+    from yakupc.tools.messaging import WA_UNREAD
+    assert WA_UNREAD.search("Ayşe, 14:05, selam, 3 unread messages").group(1) == "3"
+    assert WA_UNREAD.search("1 okunmamış mesaj").group(1) == "1"
+    assert not WA_UNREAD.search("Ayşe, 14:05, selam")

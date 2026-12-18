@@ -52,7 +52,8 @@ window {op, app?}: close, minimize, maximize, restore (küçültülmüşü geri 
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
 power {op, confirmed?}: lock, sleep, shutdown, restart, cancel. shutdown/restart için önce sor, kullanıcı onaylayınca confirmed=true.
 type_text {text, app?, enter?}: yazı yaz (mesaj değil, kutuya/alana yazı). app verilirse önce o pencere öne alınır ("Not Defteri'ne şunu yaz" → app "Not Defteri"); yoksa öndeki pencere. enter=true yalnızca kullanıcı "yaz ve ara/onayla/enter'a bas" derse.
-message {app, to, text, server?, confirmed?, op?}: birine/bir kanala/bir sohbete MESAJ yaz ve gönder. app = whatsapp, discord ya da claude. to = WhatsApp'ta kişi/grup adı; Discord'da yazı kanalı adı (# ve "kanalı" olmadan) ya da kişi adı, server = sunucu söylendiyse; Claude'da konuşmanın/sohbetin adı ("tatil planı konuşmasına X yaz" → to "tatil planı", text "X"; ad söylenmediyse boş). text = kullanıcının söylediği mesaj, kendi sözünle değiştirme, "ona ... de" içindeki asıl mesajı yaz. Uygulamayı ve sohbeti kendisi açar: "WhatsApp'ı aç, Mehmet'e selam yaz" → yalnızca message, open_app çağırma. İlk çağrı mesajı kutuya yazar ama GÖNDERMEZ. Sonra mesajı kullanıcıya aynen okuyup "göndereyim mi?" diye sor (ask=true). Evet derse message {confirmed:true}; değiştirmek isterse yeni text ile tekrar çağır; vazgeçerse message {op:"cancel"}. confirmed'i ilk çağrıda asla gönderme.
+wa_watch {op, to?, only_text?, sound?}: WhatsApp'ta belli bir kişiden/gruptan mesaj gelince sesli haber verme kuralı. op = add (varsayılan), remove, list. to = kişi/grup adı, kullanıcının söylediği gibi. only_text = true ise yalnızca yazılı mesajlarda haber verir, sadece link/fotoğraf gelirse susar ("sadece link atarsa haber verme ama yazı yazarsa haber ver" → only_text true). sound = kullanıcının adını söylediği bildirim sesi, aynen: zil, ding, pıt, melodi, kuş, gong ya da yok ("zil sesi çal" → sound "zil", "melodi çalsın" → "melodi"). Yalnızca hiçbir ses adı söylemeden "ses çal" derse "ding". Var olan kuralı değiştirirken yalnızca değişen alanı gönder. "Mama'dan mesaj gelince beni uyar" → wa_watch {to:"Mama"}; "kimleri izliyorsun" → {op:"list"}; "Mama'yı izlemeyi bırak" → {op:"remove", to:"Mama"}.
+message {app, to, text, server?, confirmed?, op?}: birine/bir kanala/bir sohbete MESAJ yaz ve gönder. app = whatsapp, discord ya da claude. to = WhatsApp'ta kişi/grup adı; Discord'da yazı kanalı adı (# ve "kanalı" olmadan) ya da kişi adı, server = sunucu söylendiyse; Claude'da konuşmanın/sohbetin adı ("tatil planı konuşmasına X yaz" → to "tatil planı", text "X"; ad söylenmediyse boş). text = kullanıcının söylediği mesaj, kendi sözünle değiştirme, "ona ... de" içindeki asıl mesajı yaz. Uygulamayı ve sohbeti kendisi açar: "WhatsApp'ı aç, Mehmet'e selam yaz" → yalnızca message, open_app çağırma. İlk çağrı mesajı kutuya yazar ama GÖNDERMEZ. Sonra mesajı kullanıcıya aynen okuyup "göndereyim mi?" diye sor (ask=true). Evet derse message {confirmed:true}; değiştirmek isterse yeni text ile tekrar çağır; vazgeçerse message {op:"cancel"}. confirmed'i ilk çağrıda asla gönderme. WhatsApp'ı OKUMA: "WhatsApp'tan mesaj var mı / okunmamış mesajım var mı" → message {app:"whatsapp", op:"unread"}; "Ayşe en son ne zaman yazdı / notlar grubuna en son ne zaman mesaj gelmiş" → message {app:"whatsapp", op:"last", to:"Ayşe"}. Bunlar hiçbir şey yazmaz, onay istemez; sonucu olduğu gibi söyle, mesaj içeriği uydurma.
 scroll {direction, speed?, app?, mode?, amount?}: öndeki ya da adı verilen pencerede kaydır ("aşağı in", "yavaşça aşağı git", "yukarı çık"); hiçbir şey açma, YouTube açma. direction down|up; speed slow ("yavaşça") | normal | fast; mode continuous (varsayılan, "dur" denene kadar sürer) ya da once ("biraz yukarı/aşağı git", "bir sayfa in" gibi kısa kaydırma; amount = tık sayısı, biraz=3). app = uygulama adı ("Discord'da biraz yukarı çık" → app "discord", mode once). YouTube içindeyken youtube scroll da olur.
 stop_scroll {}: süren kaydırmayı durdur.
 press_keys {keys}: tuş kombinasyonu bas, ör. "ctrl+s", "enter", "alt+tab".
@@ -459,12 +460,22 @@ class Tools:
 
     def t_type_text(self, text, app=None, enter=False, **_):
         if app:
-            if system.window_op("focus", app) is None:
+            wins = system.find_windows(app)
+            if not wins:
                 return fail(f"'{app}' penceresi açık değil")
-            time.sleep(0.4)
-        winput.type_text(str(text))
-        if enter:
-            winput.press("enter")
+            h = wins[0][0]
+            if not winput.focus(h):
+                return fail(f"'{app}' penceresini öne alamadım, hiçbir şey yazmadım")
+            time.sleep(0.3)
+        else:
+            h = winput.foreground()
+        keys = winput.Keys(h)
+        try:
+            keys.type(str(text))
+            if enter:
+                keys.press("enter")
+        except winput.NotFocused:
+            return fail("yazarken pencere değişti, güvenlik için durdum")
         return ok("yazıldı" + (" ve Enter'a basıldı" if enter else ""))
 
     def t_scroll(self, direction="down", speed="normal", app=None, mode="continuous", amount=None, **_):
@@ -488,7 +499,35 @@ class Tools:
     def t_stop_scroll(self, **_):
         return ok("durduruldu" if self.ctx.youtube.stop_scroll() else "zaten durmuştu")
 
+    def t_wa_watch(self, op="add", to=None, only_text=None, sound=None, announce=None, **_):
+        w = getattr(self.ctx, "watcher", None)
+        if w is None:
+            return fail("bildirim izleyicisi hazır değil")
+        if op == "list":
+            if not w.rules:
+                return ok("sonucu kullanıcıya söyle", {"sonuç": "şu an kimseyi izlemiyorum"}, report=True)
+            return ok("sonucu kullanıcıya söyle", {"sonuç": "izlediklerim: " + "; ".join(w.describe(r) for r in w.rules)}, report=True)
+        if not to:
+            return fail("kimin mesajları, diye sor")
+        if op == "remove":
+            n = w.remove(to)
+            return ok(f"{to} artık izlenmiyor") if n else fail(f"{to} zaten izlenmiyordu")
+        from .wawatch import SOUNDS
+        old = next((r for r in w.rules if w._rule_for(to) is r), None)
+        r = w.add(to, only_text=bool(only_text) if only_text is not None else bool(old and old.get("only_text")),
+                  sound=sound if sound is not None else (old or {}).get("sound"),
+                  announce=True if announce is None else bool(announce))
+        return ok("ayar kaydedildi, kullanıcıya kısaca söyle", {"kural": w.describe(r), "sesler": list(SOUNDS)})
+
     def t_message(self, app=None, to=None, text=None, server=None, confirmed=False, op="draft", **_):
+        if op in ("unread", "last"):
+            if (app or "whatsapp").lower() not in ("whatsapp", "wp", "wa"):
+                return fail("bunu şimdilik yalnızca WhatsApp için yapabiliyorum")
+            if op == "last" and not to:
+                return fail("kimin son mesajı, diye sor")
+            opener = lambda n: self.t_open_app(n)
+            r = messaging.wa_unread(opener) if op == "unread" else messaging.wa_last(to, opener)
+            return ok("sonucu kullanıcıya söyle", {"sonuç": r["msg"]}, report=True) if r.get("ok") else fail(r["msg"], {k: v for k, v in r.items() if k == "options"})
         pending = getattr(self, "_draft", None)
         if op == "cancel":
             self._draft = None

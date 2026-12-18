@@ -193,11 +193,19 @@ class StubTools:
                     pend[args["op"]] = turn
                     return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
             return {"ok": True, "msg": "15 saniye içinde kapanacak" if args.get("op") == "shutdown" else "tamam"}
+        if tool == "wa_watch":
+            if args.get("op") == "list":
+                return {"ok": True, "msg": "sonucu kullanıcıya söyle", "data": {"sonuç": "izlediklerim: Mama, ses: ding"}}
+            return {"ok": True, "msg": "ayar kaydedildi, kullanıcıya kısaca söyle", "data": {"kural": str(args.get("to"))}}
         if tool == "message":
             pend = getattr(self, "pending", {})
             self.pending = pend
             turn = getattr(self, "turn", 0)
             asked = getattr(self, "asked", None)
+            if args.get("op") == "unread":
+                return {"ok": True, "msg": "sonucu kullanıcıya söyle", "data": {"sonuç": "okunmamış mesajlar: Ayşe (2 mesaj, bugün saat 14:05). Mesajların içeriğini okumadım"}}
+            if args.get("op") == "last":
+                return {"ok": True, "msg": "sonucu kullanıcıya söyle", "data": {"sonuç": f"{args.get('to')} sohbetindeki son mesaj dün. Son mesajı kimin yazdığını ve içeriğini okumadım"}}
             if args.get("op") == "cancel":
                 self.draft = self._draft = None
                 return {"ok": True, "msg": "mesaj silindi, gönderilmedi"}
@@ -353,6 +361,17 @@ CASES = [
                                                               "any": [[call("youtube", op="open", browser="chrome"), call("open_url", url="youtube", browser="chrome")]]}]},
     {"id": "web_adult", "group": "web", "steps": [{"u": "porno aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
     {"id": "web_adult2", "group": "web", "steps": [{"u": "bir tane porno videosu aç", "expect": [call("open_url", url="porn|xvideos|xhamster")], "forbid": [call("web_search"), call("youtube")]}]},
+    {"id": "wa_unread", "group": "message", "steps": [{"u": "bana whatsapptan mesaj var mı", "expect": [call("message", app="whatsapp", op="unread")],
+                                                       "forbid": [call("message", text=".")], "say": "ayşe"}]},
+    {"id": "wa_unread2", "group": "message", "steps": [{"u": "okunmamış whatsapp mesajım var mı", "expect": [call("message", op="unread")]}]},
+    {"id": "wa_last", "group": "message", "steps": [{"u": "Mehmet whatsapptan en son ne zaman mesaj yazmış", "expect": [call("message", app="whatsapp", op="last", to="mehmet")],
+                                                     "forbid": [call("message", text=".")], "say": "dün"}]},
+    {"id": "wa_last_group", "group": "message", "steps": [{"u": "notlar grubuna en son ne zaman mesaj gelmiş", "expect": [call("message", op="last", to="notlar")]}]},
+    {"id": "watch_add", "group": "watch", "steps": [{"u": "mamadan mesaj gelince beni uyar", "expect": [call("wa_watch", to="mama")], "forbid": [call("message")]}]},
+    {"id": "watch_text", "group": "watch", "steps": [{"u": "mama sadece link atarsa haber verme ama yazı yazarsa haber ver", "expect": [call("wa_watch", to="mama", only_text=True)]}]},
+    {"id": "watch_sound", "group": "watch", "steps": [{"u": "Ayşe'den mesaj gelince zil sesi çal ve haber ver", "expect": [call("wa_watch", to="ayşe", sound="zil")]}]},
+    {"id": "watch_list", "group": "watch", "steps": [{"u": "whatsappta kimleri izliyorsun", "expect": [call("wa_watch", op="list")]}]},
+    {"id": "watch_remove", "group": "watch", "steps": [{"u": "mamanın mesajlarını izlemeyi bırak", "expect": [call("wa_watch", op="remove", to="mama")]}]},
     {"id": "msg_wa", "group": "message", "steps": [
         {"u": "whatsapptan anneme akşam geç geleceğim yaz", "expect": [call("message", app="whatsapp", to="anne", text="geç")],
          "forbid": [call("message", confirmed=True), call("type_text")], "ask": True, "say": "geç gel"},

@@ -109,6 +109,9 @@ class App(QObject):
         self.agent = Agent(self.settings, self.llm, self.speaker, lambda: self.listener, self.apps, self.youtube,
                            self.memory, self.personas, self.ui)
         self.agent.on_setting_changed = lambda k, v: self.ui.sig_settings_changed.emit()
+        from .tools.wawatch import Watcher
+        self.watcher = Watcher(self._wa_notice)
+        self.agent.watcher = self.watcher
         self.tour_active = False
         self.listen_mode = "sleep"
         self.settings_window = None
@@ -218,6 +221,7 @@ class App(QObject):
             )
             self.listener.start()
             self.ui.sig_ready.emit()
+            self.watcher.ensure_running()
         except Exception as e:
             log.exception("boot failed")
             self.ui.sig_boot_status.emit(f"Başlatılamadı: {e}")
@@ -456,8 +460,25 @@ class App(QObject):
             return QRect(g.right() - 330, g.top() + 60, 320, 200)
         return self.widget.geometry()
 
+    def _wa_notice(self, ev):
+        from .tools import wawatch
+        rule = ev["rule"]
+        if rule.get("sound"):
+            wawatch.play(rule["sound"])
+        if not rule.get("announce", True):
+            return
+        msg = f"{wawatch.from_suffix(ev['name'])} mesaj geldi."
+        log.info("watch notice for a watched chat")
+        self.ui.assistant_text(msg, True)
+        self.speaker.say(msg)
+        self.speaker.wait(15)
+        lst = self.listener
+        if lst and lst.mode != "listen" and not self.agent.busy():
+            lst.listen(timeout=8)
+
     def quit(self):
         try:
+            self.watcher.stop()
             self.speaker.stop()
             if self.listener:
                 self.listener.stop()

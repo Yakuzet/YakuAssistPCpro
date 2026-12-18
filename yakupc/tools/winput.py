@@ -196,3 +196,31 @@ def is_fullscreen(hwnd) -> bool:
     user32.GetMonitorInfoW(mon, ctypes.byref(mi))
     m = mi.rcMonitor
     return l <= m.left and t <= m.top and r >= m.right and b >= m.bottom
+
+
+class NotFocused(Exception):
+    pass
+
+
+class Keys:
+    def __init__(self, hwnd):
+        self.hwnd = hwnd
+
+    def check(self):
+        if user32.GetForegroundWindow() != self.hwnd and not focus(self.hwnd):
+            raise NotFocused()
+
+    def press(self, combo):
+        self.check()
+        press(combo)
+
+    def tap(self, name, times=1, delay=0.03):
+        for _ in range(times):
+            self.check()
+            press(name)
+            time.sleep(delay)
+
+    def type(self, text, delay=0.004):
+        for chunk in [text[i:i + 8] for i in range(0, len(text), 8)]:
+            self.check()
+            type_text(chunk, delay=delay)

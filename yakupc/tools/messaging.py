@@ -15,6 +15,7 @@ ALIASES = {"wp": "whatsapp", "whatsap": "whatsapp", "watsap": "whatsapp", "vatsa
            "dc": "discord", "diskord": "discord", "klod": "claude", "clod": "claude"}
 
 WA_SEARCH = r"^(search or start a new chat|search|ara|arayın|aratın|sohbet ara|.*yeni sohbet başlat)"
+WA_HEADER = re.compile(r"^(chats|messages|contacts|groups|sohbetler|mesajlar|kişiler|gruplar|archived|arşivlenmiş)$", re.I)
 WA_BOX = r"^(type a message|bir mesaj yazın|mesaj yazın|mesaj yaz|message)"
 CLAUDE_BOX = r"^(prompt|write your prompt|reply|talk to claude|claude.*yaz|istem|yanıtla|mesaj)"
 CLAUDE_SEARCH = r"^(search|search chats|ara|sohbetlerde ara)$"
@@ -90,7 +91,7 @@ def _wa_rows(h):
             if n and full.startswith(n):
                 title = n
                 break
-        if title:
+        if title and not WA_HEADER.match(title):
             rows.append((title, c))
     return rows
 
@@ -112,17 +113,31 @@ def _pick(name, rows):
     return scored[0], []
 
 
+def _wa_search(h):
+    import re as _re
+    box = _re.compile(WA_BOX, _re.I)
+    found = uia.find_all(uia.root(h), ("EditControl",), None, deadline=4.0, depth=50, limit=6)
+    for c in found:
+        if _re.match(WA_SEARCH, (c.Name or "").strip(), _re.I):
+            return c
+    for c in found:
+        if not box.match((c.Name or "").strip()) and "html-input" in (c.ClassName or ""):
+            return c
+    return None
+
+
 def _wa_chat(to, opener=None):
     h = _wa_open(opener)
     if not h:
         return None, {"ok": False, "msg": "WhatsApp açılamadı"}
-    search = uia.find(uia.root(h), ("EditControl",), WA_SEARCH, deadline=4.0)
+    search = _wa_search(h)
     if not search:
         return None, {"ok": False, "msg": "WhatsApp'ta arama kutusunu bulamadım"}
+    keys = winput.Keys(h)
     uia.focus(search)
     time.sleep(0.2)
-    winput.press("ctrl+a")
-    winput.type_text(to, delay=0.01)
+    keys.press("ctrl+a")
+    keys.type(to, delay=0.01)
     rows, t0 = [], time.time()
     time.sleep(1.2)
     while time.time() - t0 < 4:
@@ -132,19 +147,34 @@ def _wa_chat(to, opener=None):
         time.sleep(0.5)
     hit, options = _pick(to, rows)
     if not hit:
-        winput.press("esc")
+        keys.press("esc")
         if options:
             return None, {"ok": False, "msg": f"WhatsApp'ta '{to}' tam çıkmadı; benzerleri say, hangisi diye sor", "options": options}
         return None, {"ok": False, "msg": f"WhatsApp'ta '{to}' adlı kişi ya da grup bulamadım"}
     _, title, row = hit
-    uia.invoke(row)
-    box = uia.wait_find(lambda: uia.root(h), ("EditControl",), WA_BOX, timeout=4.0)
+    pos = next(i for i, (t, _) in enumerate(rows) if norm(t) == norm(title))
+    uia.focus(search)
+    time.sleep(0.2)
+    keys.tap("down", pos + 1, delay=0.08)
+    time.sleep(0.2)
+    keys.press("enter")
+    box = _wa_box(h, title, 4.0)
     if not box:
         uia.click(row)
-        box = uia.wait_find(lambda: uia.root(h), ("EditControl",), WA_BOX, timeout=3.0)
+        box = _wa_box(h, title, 3.0)
     if not box:
         return None, {"ok": False, "msg": f"{title} sohbetini açamadım"}
     return (h, box, title), None
+
+
+def _wa_box(h, title, timeout):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        for c in uia.find_all(uia.root(h), ("EditControl",), WA_BOX, deadline=2.5, depth=60):
+            if norm(title) in norm(c.Name or ""):
+                return c
+        time.sleep(0.4)
+    return None
 
 
 def _claude_window():
@@ -185,11 +215,11 @@ def _claude_chat(to, opener=None):
             if btn:
                 uia.invoke(btn)
             else:
-                winput.press("ctrl+k")
+                winput.Keys(h).press("ctrl+k")
             time.sleep(0.8)
-            winput.type_text(to, delay=0.01)
+            winput.Keys(h).type(to, delay=0.01)
             time.sleep(1.5)
-            winput.press("enter")
+            winput.Keys(h).press("enter")
             title = to
         time.sleep(1.5)
     box = uia.wait_find(lambda: uia.root(h), ("EditControl",), CLAUDE_BOX, timeout=5.0)
@@ -218,6 +248,13 @@ def _discord_chat(to, server=None):
 
 
 def draft(app, to, text, server=None, opener=None):
+    try:
+        return _draft(app, to, text, server, opener)
+    except winput.NotFocused:
+        return {"ok": False, "msg": "uygulama penceresi önde kalmadı, güvenlik için yazmayı durdurdum; tekrar deneyeyim mi diye sor"}
+
+
+def _draft(app, to, text, server=None, opener=None):
     key = app_key(app)
     if not key:
         return {"ok": False, "msg": "hangi uygulamadan yazayım diye sor (WhatsApp, Discord, Claude)"}
@@ -236,14 +273,30 @@ def draft(app, to, text, server=None, opener=None):
     if err:
         return err
     h, box, title = got
+    keys = winput.Keys(h)
     uia.focus(box)
     time.sleep(0.2)
-    winput.press("ctrl+a")
-    winput.press("delete")
-    winput.type_text(text, delay=0.006)
+    if not _focus_on_box(h, key):
+        return {"ok": False, "msg": f"{APPS[key]} mesaj kutusuna odaklanamadım, hiçbir şey yazmadım"}
+    keys.press("ctrl+a")
+    keys.press("delete")
+    keys.type(text, delay=0.006)
     time.sleep(0.3)
     return {"ok": True, "msg": f"{APPS[key]}'ta {title} için mesaj yazıldı ama GÖNDERİLMEDİ. Mesajı kullanıcıya aynen oku ve göndereyim mi diye sor",
             "draft": {"app": key, "hwnd": h, "title": title, "text": text}, "need_confirm": True}
+
+
+def _focus_on_box(h, key):
+    if winput.foreground() != h and not winput.focus(h):
+        return False
+    try:
+        import uiautomation as auto
+        with uia.lock:
+            c = auto.GetFocusedControl()
+            return c is not None and c.ProcessId == winput.window_pid(h) and c.ControlTypeName == "EditControl" \
+                and re.match(BOX[key], (c.Name or "").strip(), re.I) is not None
+    except Exception:
+        return False
 
 
 def _box_text(h, key):
@@ -252,6 +305,13 @@ def _box_text(h, key):
 
 
 def send(d):
+    try:
+        return _send(d)
+    except winput.NotFocused:
+        return {"ok": False, "msg": "pencere önde kalmadı, göndermedim"}
+
+
+def _send(d):
     h, key = d["hwnd"], d["app"]
     import win32gui
     if not win32gui.IsWindow(h):
@@ -266,8 +326,11 @@ def send(d):
         return {"ok": False, "msg": "mesaj kutusundaki yazı değişmiş, göndermedim; ne yapayım diye sor"}
     uia.focus(box)
     time.sleep(0.15)
-    winput.press("end")
-    winput.press("enter")
+    if not _focus_on_box(h, key):
+        return {"ok": False, "msg": "mesaj kutusuna odaklanamadım, göndermedim"}
+    keys = winput.Keys(h)
+    keys.press("end")
+    keys.press("enter")
     time.sleep(0.8)
     _, after = _box_text(h, key)
     if after is not None and norm(d["text"][:12]) in norm(after):
@@ -282,8 +345,114 @@ def cancel(d):
         box, _ = _box_text(h, key)
         if box:
             uia.focus(box)
-            winput.press("ctrl+a")
-            winput.press("delete")
+            time.sleep(0.15)
+            if _focus_on_box(h, key):
+                keys = winput.Keys(h)
+                keys.press("ctrl+a")
+                keys.press("delete")
     except Exception:
         log.exception("cancel failed")
     return {"ok": True, "msg": "mesaj silindi, gönderilmedi"}
+
+
+WA_TIME = re.compile(r"^(\d{1,2}:\d{2}( ?[ap]m)?|yesterday|dün|monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+                     r"pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|\d{1,2}[./]\d{1,2}[./]\d{2,4})$", re.I)
+WA_UNREAD = re.compile(r"(\d+)\s*(unread|okunmamış)", re.I)
+DAYS = {"yesterday": "dün", "monday": "pazartesi", "tuesday": "salı", "wednesday": "çarşamba", "thursday": "perşembe",
+        "friday": "cuma", "saturday": "cumartesi", "sunday": "pazar"}
+
+
+def when_tr(t):
+    t = (t or "").strip()
+    low = t.lower()
+    if re.match(r"^\d{1,2}:\d{2}", low):
+        return f"bugün saat {t}"
+    if low in ("dün", "yesterday"):
+        return "dün"
+    if low in DAYS:
+        return f"geçen {DAYS[low]}"
+    if re.match(r"^\d", low):
+        return f"{t} tarihinde"
+    return t
+
+
+def _wa_peek(opener=None):
+    import win32con
+    import win32gui
+    h = _wa_window() or _wa_open(opener)
+    if not h:
+        return None
+    if not win32gui.IsWindowVisible(h) or win32gui.IsIconic(h):
+        win32gui.ShowWindow(h, win32con.SW_SHOWNOACTIVATE)
+        time.sleep(1.0)
+    t0 = time.time()
+    while time.time() - t0 < 20:
+        grid = uia.find(uia.root(h), ("DataGridControl",), r"^(chat list|sohbet listesi|search results)", deadline=2.0, depth=50)
+        if grid and uia.find(grid, ("DataItemControl",), None, deadline=1.0, depth=8):
+            time.sleep(1.5)
+            break
+        time.sleep(0.8)
+    return h
+
+
+def _wa_set_search(h, text):
+    box = _wa_search(h)
+    if not box:
+        return False
+    try:
+        box.GetValuePattern().SetValue(text)
+    except Exception:
+        return False
+    time.sleep(1.4 if text else 1.0)
+    return True
+
+
+def _wa_entries(h):
+    out, seen = [], set()
+    for title, row in _wa_rows(h):
+        if norm(title) in seen:
+            continue
+        seen.add(norm(title))
+        texts = [(c.Name or "").strip() for c in uia.find_all(row, ("TextControl", "GroupControl", "ButtonControl", "ImageControl"),
+                                                              None, deadline=1.0, depth=12)]
+        when = next((t for t in texts if WA_TIME.match(t)), "")
+        m = WA_UNREAD.search(" ".join(texts + [row.Name or ""]))
+        out.append({"name": title, "when": when, "unread": int(m.group(1)) if m else 0})
+    return out
+
+
+def wa_unread(opener=None):
+    h = _wa_peek(opener)
+    if not h:
+        return {"ok": False, "msg": "WhatsApp açılamadı"}
+    _wa_set_search(h, "")
+    got = [e for e in _wa_entries(h) if e["unread"]]
+    if not got:
+        return {"ok": True, "msg": "WhatsApp'ta okunmamış mesaj yok", "unread": []}
+    parts = [f"{e['name']} ({e['unread']} mesaj, {when_tr(e['when'])})" for e in got[:8]]
+    return {"ok": True, "msg": "okunmamış mesajlar: " + "; ".join(parts) + ". Mesajların içeriğini okumadım",
+            "unread": got}
+
+
+def wa_last(to, opener=None):
+    h = _wa_peek(opener)
+    if not h:
+        return {"ok": False, "msg": "WhatsApp açılamadı"}
+    if not _wa_set_search(h, to):
+        return {"ok": False, "msg": "WhatsApp'ta arama kutusunu bulamadım"}
+    try:
+        rows = _wa_rows(h)
+        hit, options = _pick(to, rows)
+        if not hit:
+            if options:
+                return {"ok": False, "msg": f"'{to}' için birden fazla sohbet var, hangisi diye sor", "options": options}
+            return {"ok": False, "msg": f"WhatsApp'ta '{to}' adında bir sohbet bulamadım"}
+        title = hit[1]
+        e = next((x for x in _wa_entries(h) if norm(x["name"]) == norm(title)), None)
+    finally:
+        _wa_set_search(h, "")
+    if not e or not e["when"]:
+        return {"ok": False, "msg": f"{title} sohbetinin son mesaj zamanını göremedim"}
+    extra = f", {e['unread']} okunmamış mesaj var" if e["unread"] else ""
+    return {"ok": True, "msg": f"{title} sohbetindeki son mesaj {when_tr(e['when'])}{extra}. Son mesajı kimin yazdığını ve içeriğini okumadım",
+            "name": title, "when": e["when"], "unread": e["unread"]}
