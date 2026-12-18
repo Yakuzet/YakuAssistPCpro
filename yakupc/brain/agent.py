@@ -193,6 +193,21 @@ class Agent:
             said = watcher.say_last()
             if said:
                 return {"say": said}
+        plan = getattr(self.tools, "_close_plan", None)
+        if plan and time.time() - plan.get("at", 0) < 180:
+            words = re.sub(r"\s+", " ", re.sub(r"[^a-z ]", " ", n)).strip()
+            yes = FAST_SEND.match(words) or re.match(r"^(evet |tamam )?(kapat|kapa|kapatabilirsin|hepsini kapat)( hepsini| lutfen| hadi)*$", words)
+            if yes or FAST_DROP.match(words) or words in ("kapatma", "dur kapatma"):
+                self.tools.turn = getattr(self.tools, "turn", 0) + 1
+                if not yes:
+                    self.tools._close_plan = None
+                    return {"say": "Tamam, hiçbir şeyi kapatmadım."}
+                args = {"op": "close", "confirmed": True}
+                self.tools._ask_confirm("close_windows")
+                self.tools.turn += 1
+                r = self.tools.run("open_windows", args)
+                self.ui.action("open_windows", args)
+                return {"say": (r.get("msg", "")[:1].upper() + r.get("msg", "")[1:] + ".") if r.get("ok") else f"Kapatamadım: {r.get('msg', '')}."}
         draft = getattr(self.tools, "_draft", None)
         if draft and time.time() - draft.get("at", 0) < 300:
             words = re.sub(r"[^a-z ]", " ", n)

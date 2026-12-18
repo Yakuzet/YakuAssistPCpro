@@ -63,3 +63,23 @@ def test_old_draft_is_ignored():
     a = make()
     a.tools._draft["at"] = time.time() - 900
     assert a._fast("evet") is None and a.tools.calls == []
+
+
+def _closing():
+    a = make()
+    a.tools._draft = None
+    a.tools._close_plan = {"items": [{"name": "Settings"}], "at": time.time()}
+    a.tools.run = lambda tool, args: (a.tools.calls.append((tool, args)), {"ok": True, "msg": "kapattım: Settings"})[1]
+    return a
+
+
+def test_close_plan_yes_closes_without_model():
+    a = _closing()
+    r = a._fast("evet kapat")
+    assert a.tools.calls == [("open_windows", {"op": "close", "confirmed": True})] and "kapattım" in r["say"].lower()
+
+
+def test_close_plan_no_drops_plan():
+    a = _closing()
+    r = a._fast("hayır vazgeç")
+    assert a.tools.calls == [] and a.tools._close_plan is None and "kapatmadım" in r["say"]

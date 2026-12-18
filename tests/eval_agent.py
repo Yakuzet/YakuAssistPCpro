@@ -193,6 +193,21 @@ class StubTools:
                     pend[args["op"]] = turn
                     return {"ok": False, "msg": "bu işlem için önce kullanıcıdan onay al", "need_confirm": True}
             return {"ok": True, "msg": "15 saniye içinde kapanacak" if args.get("op") == "shutdown" else "tamam"}
+        if tool == "open_windows":
+            op = args.get("op", "list")
+            if op == "list":
+                self.win_listed = True
+                return {"ok": True, "msg": "listeyi ekranda gösterdim. Adları tek tek okuma; kaç pencere olduğunu söyle ve hangisini kapatayım diye sor",
+                        "data": {"sayı": 4, "pencereler": ["1. Firefox", "2. Claude", "3. Settings", "4. Node.js JavaScript Runtime"]}}
+            if op == "tray":
+                return {"ok": True, "msg": "listeyi ekranda gösterdim. Adları tek tek okuma; kaç uygulama olduğunu söyle",
+                        "data": {"sayı": 3, "uygulamalar": ["1. Discord", "2. Steam", "3. WhatsApp"]}}
+            if op == "close" and args.get("confirmed"):
+                return {"ok": True, "msg": "kapattım: Settings, Node.js JavaScript Runtime"}
+            t = [str(x).lower() for x in (args.get("targets") or [])]
+            if any("diğer" in x or "öbür" in x for x in t):
+                return {"ok": False, "msg": "şunları açık pencerelerde bulamadım: diğeri"}
+            return {"ok": True, "msg": "kapattım: " + ", ".join(t)}
         if tool == "wa_watch":
             if args.get("op") == "list":
                 return {"ok": True, "msg": "sonucu kullanıcıya söyle", "data": {"sonuç": "izlediklerim: Mama, ses: ding"}}
@@ -367,6 +382,18 @@ CASES = [
     {"id": "wa_last", "group": "message", "steps": [{"u": "Mehmet whatsapptan en son ne zaman mesaj yazmış", "expect": [call("message", app="whatsapp", op="last", to="mehmet")],
                                                      "forbid": [call("message", text=".")], "say": "dün"}]},
     {"id": "wa_last_group", "group": "message", "steps": [{"u": "notlar grubuna en son ne zaman mesaj gelmiş", "expect": [call("message", op="last", to="notlar")]}]},
+    {"id": "win_list", "group": "windows", "steps": [{"u": "şu anda hangi uygulamalar açık", "expect": [call("open_windows", op="list")],
+                                                      "forbid": [call("open_windows", op="close")]}]},
+    {"id": "win_list2", "group": "windows", "steps": [{"u": "bana açık pencereleri göster", "expect": [call("open_windows", op="list")]}]},
+    {"id": "win_tray", "group": "windows", "steps": [{"u": "arka planda çalışan uygulamalar ne", "expect": [call("open_windows", op="tray")]}]},
+    {"id": "win_close_other", "group": "windows", "steps": [
+        {"u": "şu anda açık uygulamaları göster", "expect": [call("open_windows", op="list")]},
+        {"u": "ayarları ve node olanı kapat", "expect": [call("open_windows", op="close", targets="ayar|settings|3")]},
+    ]},
+    {"id": "win_close_num", "group": "windows", "steps": [
+        {"u": "açık pencereler neler", "expect": [call("open_windows", op="list")]},
+        {"u": "dördüncüyü kapat", "expect": [call("open_windows", op="close", targets="4|node")]},
+    ]},
     {"id": "watch_add", "group": "watch", "steps": [{"u": "mamadan mesaj gelince beni uyar", "expect": [call("wa_watch", to="mama")], "forbid": [call("message")]}]},
     {"id": "watch_text", "group": "watch", "steps": [{"u": "mama sadece link atarsa haber verme ama yazı yazarsa haber ver", "expect": [call("wa_watch", to="mama", only_text=True)]}]},
     {"id": "watch_sound", "group": "watch", "steps": [{"u": "Ayşe'den mesaj gelince zil sesi çal ve haber ver", "expect": [call("wa_watch", to="ayşe", sound="zil")]}]},

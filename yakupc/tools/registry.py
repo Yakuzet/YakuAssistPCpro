@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..textmatch import name_score, norm
 from . import apps as appsmod
-from . import audio_out, discord, files, gamestores, messaging, system, web, winput, ytmusic
+from . import audio_out, discord, files, gamestores, messaging, system, web, wins, winput, ytmusic
 
 log = logging.getLogger("yakupc.tools")
 
@@ -42,13 +42,14 @@ browser {op}: back, forward, refresh, new_tab, close_tab, scroll (direction, spe
 game_install {name, store?}: oyun indir/kur. store = steam ya da epic, kullanıcı söylemediyse boş bırak (Epic kütüphanesinde varsa Epic, yoksa Steam). Birden fazla oyun dönerse seçenekleri sayıp hangisi diye sor.
 steam_account {name?, confirmed?}: Steam hesabını değiştir (Steam kapanıp o hesapla açılır). name = kullanıcının söylediği hesap/takma ad; boşsa hesapları sayar ("hesabımı değiştir" gibi ad yoksa önce boş çağırıp hesapları say ve sor). confirmed'i ilk çağrıda asla gönderme; yalnızca araç açık oyun var deyip kullanıcı evet derse confirmed=true.
 windows_search {query, enter?}: Windows aramasına yaz; enter=true ise ilk sonucu aç.
-system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar.
+system_info {topic?}: işlemci, RAM, ekran kartı, diskler, pil, çalışma süresi, IP, ses seviyesi, en çok RAM kullananlar. Açık pencereler, açık uygulamalar ya da arka planda / tepside çalışan uygulamalar sorulursa system_info değil open_windows kullan.
 volume {op, value?}: op = set (value 0-100 arası sayı; "sonuna kadar" = 100), up, down (value = kaç puan, varsayılan 10; "biraz aç/kıs" → up/down), mute, unmute.
 audio_output {target}: sesin çıktığı cihazı değiştir. target = kullanıcının kelimesi aynen: "kulaklık", "hoparlör", "laptop", "harici", "monitör" ya da "JBL" gibi bir ad. Cihazı araç seçer; sen seçme, önce sorma. Araç seçenek dönerse onları sayıp hangisi diye sor, cevaptaki adla tekrar çağır. Hangi çıkışlar var sorusunda target="liste", şu an hangisi sorusunda target="şu an".
 discord {op, channel?, server?, count?}: Discord. "voice chat", "voice", "ses kanalı", "sesli sohbet", "konuşma" Discord demektir (live_chat ile karıştırma, o yalnızca "canlı sohbet"). Ses: join (ses kanalına gir/katıl; channel = yalnızca kanal adı, "kanalı" kelimesi olmadan; server = kullanıcı sunucu adı söylediyse o ad: "oyun sunucusundaki lobi kanalı" → channel "lobi", server "oyun"; sunucu söylenmediyse sorma, server'sız hemen join çağır, araç gerekirse sorar), leave ("sesten/voice'tan/kanaldan/konuşmadan çık", "bağlantıyı kes"), mute ("mikrofonumu kapat", "beni sustur"), unmute ("mikrofonumu aç", "susturmayı kaldır"), deafen ("sağırlaştır", "kulaklığımı kapat"), undeafen ("sağırlaştırmayı kaldır", "kulaklığımı aç"), toggle_mute / toggle_deafen (yalnızca "aç ya da kapat" belirsizse), status (susturulmuş muyum, kanalda mıyım). Gezinme: servers (hangi sunucular var), open_server (server; sunucuya geç, kanallarını da döner), channels (açık sunucunun yazı ve ses kanalları), open_channel (yazı kanalına ya da kişinin özel mesajına git; ör. {"op":"open_channel","channel":"duyurular","server":"oyun ekibi"}), read (açık kanaldaki son mesajları oku; count = kaç mesaj, varsayılan 5; "mesajları oku", "ne yazmışlar", "son mesaj ne"), open_video (açık kanalda paylaşılan son videoyu aç). Discord'da yukarı/aşağı gitmek için scroll {app:"discord"}.
 music {op, name?, shuffle?}: YouTube Music (görev çubuğundaki YouTube Music uygulaması da bununla açılır). op = playlist (name = kullanıcının söylediği playlist adı, düzeltmeden aynen; ad tuhaf ya da anlamsız görünse de sormadan hemen çağır ("yeniz playlistimi aç" → name "yeniz"); araç benzerlerini bulur, seçenek dönerse onları sayıp hangisi diye sor; shuffle=true "karışık çal" denirse), search (name = şarkı/sanatçı, arayıp çalar), pause, resume, next, previous. "YouTube Music'i aç" için open_app değil bu: op=search olmadan sadece açmak için op=open.
 media {op}: play, pause, next, previous, stop (Spotify vb. medya tuşları).
 window {op, app?}: close, minimize, maximize, restore (küçültülmüşü geri aç), focus (öne getir), show_desktop. app = kullanıcı bir uygulama/pencere adı söylediyse ("Edge penceresini küçült" → app "Edge"); söylemediyse boş bırak, öndeki pencere kullanılır.
+open_windows {op, targets?, confirmed?}: op list = şu an açık pencereleri (görev çubuğundakileri) ekranda numaralı liste olarak gösterir ("hangi uygulamalar açık", "açık pencereleri göster"). op tray = arka planda / sistem tepsisinde çalışan uygulamaları gösterir ("arka planda ne çalışıyor", "tepside ne var"). Listeyi tek tek OKUMA, ekranda duruyor; yalnızca kaç tane olduğunu söyle. op close + targets = kapatılacaklar; listedeki adı, numarayı ("ikinciyi kapat" → ["2"]) ya da kullanıcının söylediği adı yaz. "Ayarlar ve diğerini kapat" gibi belirsiz sözlerde son listeye bakıp gerçek adları yaz (["Ayarlar","Node.js"]). Araç emin değilse sorar; kullanıcı evet derse open_windows {op:"close", confirmed:true}.
 close_app {name}: adı verilen uygulamanın pencerelerini kapat.
 power {op, confirmed?}: lock, sleep, shutdown, restart, cancel. shutdown/restart için önce sor, kullanıcı onaylayınca confirmed=true.
 type_text {text, app?, enter?}: yazı yaz (mesaj değil, kutuya/alana yazı). app verilirse önce o pencere öne alınır ("Not Defteri'ne şunu yaz" → app "Not Defteri"); yoksa öndeki pencere. enter=true yalnızca kullanıcı "yaz ve ara/onayla/enter'a bas" derse.
@@ -324,6 +325,81 @@ class Tools:
         if title is None:
             return fail(f"'{app}' adlı açık bir pencere bulamadım")
         return ok(f"{op}: {title}")
+
+    def _show_list(self, title, items, kind):
+        self._win_list = {"kind": kind, "items": items, "at": time.time()}
+        self.ctx.ui.panel({"kind": "list", "title": title, "items": [wins.label(i) for i in items]})
+
+    def t_open_windows(self, op="list", targets=None, confirmed=False, **_):
+        if op == "list":
+            items = wins.open_windows()
+            if not items:
+                return ok("sonucu kullanıcıya söyle", {"sonuç": "şu an açık pencere yok"}, report=True)
+            self._show_list("Açık pencereler", items, "windows")
+            return ok("listeyi ekranda gösterdim. Adları tek tek okuma; kaç pencere olduğunu söyle ve hangisini kapatayım diye sor",
+                      {"sayı": len(items), "pencereler": [f"{k}. {wins.label(i)}" for k, i in enumerate(items, 1)]}, report=True)
+        if op == "tray":
+            items = wins.tray_apps()
+            if not items:
+                return ok("sonucu kullanıcıya söyle", {"sonuç": "tepside çalışan bir uygulama bulamadım"}, report=True)
+            self._show_list("Arka planda / tepside çalışanlar", items, "tray")
+            return ok("listeyi ekranda gösterdim. Adları tek tek okuma; kaç uygulama olduğunu söyle",
+                      {"sayı": len(items), "uygulamalar": [f"{k}. {i['name']}" for k, i in enumerate(items, 1)]}, report=True)
+        if op != "close":
+            return fail("op list, tray ya da close olmalı")
+        plan = getattr(self, "_close_plan", None)
+        if confirmed and plan and time.time() - plan["at"] < 180:
+            if not self._confirmed("close_windows", confirmed):
+                self._ask_confirm("close_windows")
+                return fail("kapatmadan önce kullanıcıya hangilerini kapatacağını söyleyip onay al", need_confirm=True)
+            self._close_plan = None
+            done = [i["name"] for i in plan["items"] if wins.close(i)]
+            return ok("kapattım: " + ", ".join(done)) if done else fail("hiçbirini kapatamadım")
+        if isinstance(targets, str):
+            targets = [t for t in re.split(r",| ve ", targets) if t.strip()]
+        if not targets:
+            return fail("hangisini kapatayım, diye sor")
+        windows = wins.open_windows()
+        live = {i["hwnd"] for i in windows}
+        last = getattr(self, "_win_list", None)
+        pool = windows
+        if last is not None and time.time() - last["at"] < 600:
+            if last["kind"] == "tray":
+                pool = [i for i in last["items"] if wins.alive(i)]
+            elif all(i["hwnd"] in live for i in last["items"]):
+                pool = last["items"]
+        sure, unsure, missing = wins.match(targets, pool)
+        if missing and pool is not windows:
+            s2, u2, missing = wins.match(missing, windows)
+            sure, unsure = sure + s2, unsure + u2
+        if missing:
+            s3, u3, missing = wins.match(missing, wins.tray_apps(windows))
+            unsure += [(i["name"], [i]) for i in s3] + u3
+        uniq = []
+        for i in sure:
+            if i not in uniq:
+                uniq.append(i)
+        sure = uniq
+        if not unsure and not missing and sure and all(i.get("hwnd") for i in sure):
+            self._close_plan = None
+            done = [i["name"] for i in sure if wins.close(i)]
+            return ok("kapattım: " + ", ".join(done)) if done else fail("kapatamadım")
+        guess = list(sure)
+        for _, c in unsure:
+            if c and c[0] not in guess:
+                guess.append(c[0])
+        if not guess:
+            return fail("şunları açık pencerelerde bulamadım: " + ", ".join(missing) + ". Açık pencereleri göstermeyi teklif et")
+        self._close_plan = {"items": guess, "at": time.time()}
+        self._ask_confirm("close_windows")
+        note = {"kapatılacak": [wins.label(i) + ("" if i.get("hwnd") else " (arka plan uygulaması, tamamen kapanır)") for i in guess]}
+        if missing:
+            note["bulunamayan"] = missing
+        alts = [wins.label(x) for _, c in unsure for x in c[1:]]
+        if alts:
+            note["diğer olasılıklar"] = alts
+        return fail("emin değilim. Kapatacaklarını adlarıyla söyle ve kapatayım mı diye sor; evet derse open_windows {op:\"close\", confirmed:true}",
+                    note, need_confirm=True)
 
     def t_close_app(self, name, **_):
         closed = system.close_app(name.split("|")[0])
