@@ -101,3 +101,43 @@ class DesktopPin:
         if self.hook:
             user32.UnhookWinEvent(self.hook)
             self.hook = None
+
+
+def _icon_list():
+    import win32gui
+    pm = win32gui.FindWindow("Progman", None)
+    dv = win32gui.FindWindowEx(pm, 0, "SHELLDLL_DefView", None) if pm else 0
+    if not dv:
+        hosts = []
+        win32gui.EnumWindows(lambda h, _: hosts.append(h) if win32gui.GetClassName(h) == "WorkerW"
+                             and win32gui.FindWindowEx(h, 0, "SHELLDLL_DefView", None) else None, None)
+        dv = win32gui.FindWindowEx(hosts[0], 0, "SHELLDLL_DefView", None) if hosts else 0
+    return win32gui.FindWindowEx(dv, 0, "SysListView32", None) if dv else 0
+
+
+def icon_rects():
+    try:
+        import uiautomation as auto
+        lv = _icon_list()
+        if not lv:
+            return []
+        out = []
+        for it in auto.ControlFromHandle(lv).GetChildren():
+            r = it.BoundingRectangle
+            if r.width() > 0:
+                out.append((r.left, r.top, r.right, r.bottom))
+        return out
+    except Exception:
+        return []
+
+
+def avoid_icons(x, y, w, h, right_side, icons, left_limit, right_limit, gap=10):
+    for _ in range(12):
+        hits = [r for r in icons if r[0] < x + w + gap and r[2] > x - gap and r[1] < y + h + gap and r[3] > y - gap]
+        if not hits:
+            return x
+        nx = min(r[0] for r in hits) - w - gap if right_side else max(r[2] for r in hits) + gap
+        if nx < left_limit or nx + w > right_limit:
+            return x
+        x = nx
+    return x

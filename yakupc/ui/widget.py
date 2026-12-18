@@ -1,6 +1,6 @@
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QLinearGradient, QGuiApplication, QAction
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget, QGraphicsOpacityEffect
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from . import desktop, theme
 from .orb import Orb
@@ -13,8 +13,12 @@ class IconButton(QPushButton):
         self.setFixedSize(28, 28)
         self.setCursor(Qt.PointingHandCursor)
         self.setFont(theme.font(11))
-        self.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 14px; color: {theme.MUTED}; font-family: 'Segoe Fluent Icons','Segoe MDL2 Assets'; }}"
-                           f"QPushButton:hover {{ background: rgba(255,255,255,0.08); color: {theme.TEXT}; }}"
+        self.set_bright(False)
+
+    def set_bright(self, on):
+        idle = "#d4d9e4" if on else "rgba(170,178,196,0.75)"
+        self.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 14px; padding: 0px; margin: 0px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; font-size: 15px; color: {idle}; font-family: 'Segoe Fluent Icons','Segoe MDL2 Assets'; }}"
+                           f"QPushButton:hover {{ background: rgba(255,255,255,0.10); color: {theme.TEXT}; }}"
                            f"QPushButton:checked {{ color: {theme.ERR}; }}")
 
 
@@ -28,7 +32,6 @@ class DesktopWidget(QWidget):
     toggle_live = Signal()
 
     W, H = 340, 118
-    IDLE_BTN = 0.55
 
     def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.NoDropShadowWindowHint)
@@ -78,14 +81,10 @@ class DesktopWidget(QWidget):
         self.buttons = QWidget(self)
         bl = QHBoxLayout(self.buttons)
         bl.setContentsMargins(0, 0, 0, 0)
-        bl.setSpacing(2)
+        bl.setSpacing(4)
         for b in (self.btn_mute, self.btn_chat, self.btn_set, self.btn_close):
             bl.addWidget(b)
-        self._btn_fx = QGraphicsOpacityEffect(self.buttons)
-        self._btn_fx.setOpacity(self.IDLE_BTN)
-        self.buttons.setGraphicsEffect(self._btn_fx)
-        self._btn_anim = QPropertyAnimation(self._btn_fx, b"opacity", self)
-        self._btn_anim.setDuration(160)
+        self._fade_buttons(False)
 
         top = QHBoxLayout()
         top.setSpacing(6)
@@ -135,6 +134,9 @@ class DesktopWidget(QWidget):
         c = self.s.corner
         x = scr.right() - self.width() - margin if "right" in c else scr.left() + margin
         y = scr.top() + margin if "top" in c else scr.bottom() - self.height() - margin
+        dpr = QGuiApplication.primaryScreen().devicePixelRatio() or 1.0
+        icons = [tuple(v / dpr for v in r) for r in desktop.icon_rects()]
+        x = int(desktop.avoid_icons(x, y, self.width(), self.height(), "right" in c, icons, scr.left(), scr.right() + 1))
         self.move(x, y)
 
     def anchor_rect(self):
@@ -159,16 +161,14 @@ class DesktopWidget(QWidget):
         p.end()
 
     def enterEvent(self, e):
-        self._fade_buttons(1.0)
+        self._fade_buttons(True)
 
     def leaveEvent(self, e):
-        self._fade_buttons(self.IDLE_BTN)
+        self._fade_buttons(False)
 
-    def _fade_buttons(self, v):
-        self._btn_anim.stop()
-        self._btn_anim.setStartValue(self._btn_fx.opacity())
-        self._btn_anim.setEndValue(v)
-        self._btn_anim.start()
+    def _fade_buttons(self, hover):
+        for b in (self.btn_mute, self.btn_chat, self.btn_set, self.btn_close):
+            b.set_bright(hover)
 
     def contextMenuEvent(self, e):
         m = QMenu(self)
