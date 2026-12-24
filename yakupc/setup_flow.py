@@ -104,13 +104,6 @@ class SetupFlow:
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    @property
-    def all_done(self) -> bool:
-        return all(s.done for s in self.steps)
-
-    def requires_consent(self, step_key: str) -> bool:
-        return step_key == "ollama" and not self.step("ollama").done
-
     def consent_text_for(self, step_key: str) -> str:
         return self.consent_text if step_key == "ollama" else ""
 

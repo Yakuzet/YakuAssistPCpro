@@ -1,7 +1,6 @@
 import ctypes
 import os
 import re
-import string
 import subprocess
 import uuid
 import zipfile
@@ -56,11 +55,6 @@ def known_folder(key: str) -> Path:
         ctypes.windll.ole32.CoTaskMemFree(p)
         return Path(val)
     return Path.home() / key.capitalize()
-
-
-def drives() -> list:
-    mask = ctypes.windll.kernel32.GetLogicalDrives()
-    return [f"{c}:\\" for i, c in enumerate(string.ascii_uppercase) if mask & (1 << i)]
 
 
 def root_of(segment: str):
@@ -176,10 +170,6 @@ def open_path(path: Path):
         subprocess.Popen(["explorer.exe", str(path)])
     else:
         os.startfile(str(path))
-
-
-def reveal(path: Path):
-    subprocess.Popen(["explorer.exe", "/select,", str(path)])
 
 
 def listing(path: Path, limit: int = 300):

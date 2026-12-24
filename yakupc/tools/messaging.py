@@ -114,11 +114,10 @@ def _pick(name, rows):
 
 
 def _wa_search(h):
-    import re as _re
-    box = _re.compile(WA_BOX, _re.I)
+    box = re.compile(WA_BOX, re.I)
     found = uia.find_all(uia.root(h), ("EditControl",), None, deadline=4.0, depth=50, limit=6)
     for c in found:
-        if _re.match(WA_SEARCH, (c.Name or "").strip(), _re.I):
+        if re.match(WA_SEARCH, (c.Name or "").strip(), re.I):
             return c
     for c in found:
         if not box.match((c.Name or "").strip()) and "html-input" in (c.ClassName or ""):

@@ -28,18 +28,3 @@ def enable(on: bool = True):
                 winreg.DeleteValue(k, APP_NAME)
             except FileNotFoundError:
                 pass
-
-
-def disable():
-    enable(False)
-
-
-def is_enabled() -> bool:
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE) as k:
-            val, _ = winreg.QueryValueEx(k, APP_NAME)
-            return bool(val)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return False

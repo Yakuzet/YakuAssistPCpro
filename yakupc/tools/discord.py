@@ -228,10 +228,6 @@ def channels():
     return {"ok": True, "msg": "kanallar", "data": {"text": text, "voice": voice}}
 
 
-def _message_box(h):
-    return uia.find(uia.root(h), ("EditControl",), r"^(message |mesaj|.*mesaj gönder)", deadline=4.0)
-
-
 def open_text(name, server=None):
     name = _strip(name, "metin kanal|yazı kanal|kanal|chat").lstrip("#@ ")
     server = _strip(server, "sunucu|server") or None

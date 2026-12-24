@@ -1,5 +1,5 @@
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal, QPropertyAnimation, QEasingCurve
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QLinearGradient, QGuiApplication, QAction
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QLinearGradient, QGuiApplication
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from . import desktop, theme
@@ -138,9 +138,6 @@ class DesktopWidget(QWidget):
         icons = [tuple(v / dpr for v in r) for r in desktop.icon_rects()]
         x = int(desktop.avoid_icons(x, y, self.width(), self.height(), "right" in c, icons, scr.left(), scr.right() + 1))
         self.move(x, y)
-
-    def anchor_rect(self):
-        return self.geometry()
 
     def paintEvent(self, _):
         p = QPainter(self)

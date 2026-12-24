@@ -8,9 +8,6 @@ from .config import MODELS
 log = logging.getLogger("yakupc.downloads")
 
 PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/tr/tr_TR/{name}/{quality}/tr_TR-{name}-{quality}{ext}?download=true"
-VOICES = {
-    "tr_TR-dfki-medium": "DFKI (erkek, çevrimdışı)",
-}
 
 
 def fetch(url: str, dest: Path, progress=None):

@@ -3,7 +3,7 @@ import re
 import threading
 import time
 
-from ..textmatch import name_score, norm, ratio
+from ..textmatch import name_score, norm
 from . import web, winput
 
 log = logging.getLogger("yakupc.youtube")

@@ -9,7 +9,6 @@ def _model_path():
 
 
 class StreamingVad:
-    CHUNK = 512
     CONTEXT = 64
 
     def __init__(self):

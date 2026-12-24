@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QSlider, QSpinBox,
                                QStackedWidget, QVBoxLayout, QWidget)
@@ -163,7 +163,6 @@ class SettingsWindow(QWidget):
         try:
             import sounddevice as sd
             seen = set()
-            default_api = sd.default.hostapi if hasattr(sd.default, "hostapi") else 0
             for d in sd.query_devices():
                 if d["max_input_channels"] > 0 and d["hostapi"] == 0 and d["name"] not in seen:
                     seen.add(d["name"])

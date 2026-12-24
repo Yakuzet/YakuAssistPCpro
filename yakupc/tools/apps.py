@@ -50,10 +50,6 @@ class App:
     def __init__(self, name, target, kind, source, extra=None):
         self.name, self.target, self.kind, self.source, self.extra = name, target, kind, source, extra or {}
 
-    def to_dict(self):
-        return {"name": self.name, "target": self.target, "kind": self.kind, "source": self.source}
-
-
 def _start_menu_dirs():
     return [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
             Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs"]
